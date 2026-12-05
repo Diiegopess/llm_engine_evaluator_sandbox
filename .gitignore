@@ -1,0 +1,15 @@
+# Entorno y caché de Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# Respaldos reales de FortiOS (nunca subir .conf reales a repositorios remotos)
+conf_input/*.conf
+!conf_input/.gitkeep
+
+# Salidas pesadas o temporales (conserva la carpeta con .gitkeep)
+outputs/*.json
+outputs/*.jsonl
+!outputs/.gitkeep

@@ -1,0 +1,28 @@
+{
+      "rule_id": "CIS-FGT-1.3",
+      "title": "1.3 Disable all management related services on WAN port",
+      "description": "Verifica que las interfaces con rol WAN o exposición externa no tengan servicios de administración (HTTP, HTTPS, SSH, TELNET, PING, SNMP, RADIUS-ACCT) expuestos hacia Internet.",
+      "severity": "HIGH",
+      "scope": "VDOM",
+      "target_endpoint": "network/wan_interface",
+      "condition": {
+        "type": "collection",
+        "target_path": "results",
+        "identifier_field": "name",
+        "checks": [
+          {
+            "field": "allowaccess",
+            "operator": "disjoint_tokens",
+            "forbidden": ["ping", "https", "http", "ssh", "snmp", "radius-acct", "telnet"],
+            "description": "La interfaz de salida pública no debe contener protocolos administrativos en su directiva allowaccess."
+          }
+        ]
+      },
+      "remediation": "config system interface\n  edit \"<wan_interface>\"\n    unselect allowaccess ping https ssh snmp http radius-acct telnet\n  next\nend",
+      "rationale": "Exponer interfaces de gestión en perímetros no confiables permite ataques de fuerza bruta remota, explotación directa de vulnerabilidades web (CVEs de FortiOS) y escaneo de puertos por actores maliciosos.",
+      "category": "Network Settings",
+      "compatibility": {
+        "min_version": "7.0.0",
+        "platforms": ["fortigate"]
+      }
+    }
