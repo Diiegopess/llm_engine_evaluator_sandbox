@@ -1,9 +1,10 @@
-"""Extractor desacoplado de entidades FortiOS: resuelve bloques AST, sintéticos y defaults."""
+"""Extractor desacoplado de entidades FortiOS: resuelve bloques AST, filtros, sintéticos y defaults."""
 
 from functools import lru_cache
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+import time
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from packaging.specifiers import SpecifierSet
 from packaging.version import InvalidVersion, Version
@@ -61,13 +62,21 @@ class EntityExtractor:
         """Devuelve los bloques CLI mínimos a parsear del .conf para un conjunto de reglas."""
         blocks: Set[str] = {"vdom", "global"}
         for rule in rules:
-            cfg = self.get_entity_config(rule.entity)
-            for cmd in cfg.get("cli_commands", []):
-                blocks.add(str(cmd).replace("config ", "").strip().lower())
-            for dep in cfg.get("depends_on_cli", []):
-                blocks.add(str(dep).replace("config ", "").strip().lower())
-            if not cfg.get("synthetic_handler") and rule.entity:
-                blocks.add(rule.entity.replace("/", " ").lower())
+            target_entities = list(rule.entities) if rule.entities else [rule.entity]
+            pre_ent = rule.precondition.get("__entity__")
+            if pre_ent:
+                target_entities.append(str(pre_ent))
+
+            for ent in target_entities:
+                if not ent:
+                    continue
+                cfg = self.get_entity_config(ent)
+                for cmd in cfg.get("cli_commands", []):
+                    blocks.add(str(cmd).replace("config ", "").strip().lower())
+                for dep in cfg.get("depends_on_cli", []):
+                    blocks.add(str(dep).replace("config ", "").strip().lower())
+                if not cfg.get("synthetic_handler"):
+                    blocks.add(ent.replace("/", " ").lower())
         return blocks
 
     def resolve_applicable_defaults(self, entity_key: str, fw_version: str) -> Dict[str, Any]:
@@ -132,6 +141,28 @@ class EntityExtractor:
         if isinstance(data, dict) and "vdom" in data:
             return dict(data) if belongs(data) else {}
         return data
+
+    @staticmethod
+    def _matches_where(record: Dict[str, Any], where: Dict[str, Any], defaults: Dict[str, Any]) -> bool:
+        """Evalúa condiciones simples clave-valor (soporta 'campo' y 'campo !=')."""
+        for raw_k, expected in where.items():
+            if raw_k == "__entity__":
+                continue
+            negate = raw_k.strip().endswith("!=")
+            field_name = raw_k.replace("!=", "").strip()
+            actual = record.get(field_name, defaults.get(field_name))
+
+            if isinstance(expected, list):
+                expected_norm = [str(x).lower() for x in expected]
+                matched = str(actual).lower() in expected_norm if actual is not None else False
+            else:
+                matched = str(actual).lower() == str(expected).lower() if actual is not None else False
+
+            if negate and matched:
+                return False
+            if not negate and not matched:
+                return False
+        return True
 
     @staticmethod
     def _extract_wan_interfaces(
@@ -255,9 +286,46 @@ class EntityExtractor:
 
         return None
 
+    def _resolve_raw_entity(
+        self,
+        entity_key: str,
+        scope_ast: Dict[str, Any],
+        full_tree: Dict[str, Any],
+        raw_text: str,
+        metadata: Optional[BackupMetadata],
+        scope_name: str,
+        is_global: bool,
+    ) -> Any:
+        cfg = self.get_entity_config(entity_key)
+        synthetic_key = cfg.get("synthetic_handler")
+        if synthetic_key:
+            return self._extract_synthetic(
+                synthetic_key=synthetic_key,
+                scope_ast=scope_ast,
+                full_tree=full_tree,
+                raw_text=raw_text,
+                metadata=metadata,
+                scope_name=scope_name,
+                is_global=is_global,
+            )
+
+        block_names = [
+            str(cmd).replace("config ", "").strip()
+            for cmd in cfg.get("cli_commands", [])
+        ]
+        fallback_block = entity_key.replace("/", " ").strip()
+        if fallback_block and fallback_block not in block_names:
+            block_names.append(fallback_block)
+
+        raw_data = self._find_section(scope_ast, block_names)
+        if raw_data is None and not is_global:
+            raw_data = self._find_section(full_tree.get("global", {}), block_names)
+        if raw_data is not None and not is_global:
+            raw_data = self._filter_vdom_items(raw_data, scope_name)
+        return raw_data
+
     @staticmethod
     def _project_fields(data: Any, fields: List[str], aliases: Dict[str, List[str]]) -> Any:
-        """Conserva únicamente los campos pedidos por la regla (y sus alias) para reducir ruido."""
         if not fields:
             return data
 
@@ -288,8 +356,63 @@ class EntityExtractor:
         return data
 
     @staticmethod
-    def _trim(data: Any, max_items: int = 6, max_str_len: int = 280) -> Any:
+    def _merge_defaults_and_unwrap(
+        data: Any,
+        target_fields: List[str],
+        defaults: Dict[str, Any],
+    ) -> Tuple[Any, List[str]]:
+        """
+        1. Desempaqueta colecciones de 1 solo registro a un diccionario plano.
+        2. Pre-fusiona valores por defecto únicamente para target_fields ausentes en el AST.
+        """
+        defaulted_fields: Set[str] = set()
+        relevant_defaults = {
+            k: v for k, v in defaults.items() if not target_fields or k in target_fields
+        }
+
+        def apply_to_record(rec: Dict[str, Any]) -> Dict[str, Any]:
+            merged = dict(rec)
+            for k, v in relevant_defaults.items():
+                if k not in merged or merged[k] is None:
+                    merged[k] = v
+                    defaulted_fields.add(k)
+            return merged
+
+        # Desempaquetar lista o wrapper 'results' de 1 elemento
+        if isinstance(data, list) and len(data) == 1 and isinstance(data[0], dict):
+            return apply_to_record(data[0]), sorted(defaulted_fields)
+
+        if isinstance(data, dict) and isinstance(data.get("results"), list):
+            items = data["results"]
+            if len(items) == 1 and not data.get("truncated", False) and isinstance(items[0], dict):
+                return apply_to_record(items[0]), sorted(defaulted_fields)
+            return (
+                {
+                    **data,
+                    "results": [
+                        apply_to_record(item) if isinstance(item, dict) else item
+                        for item in items
+                    ],
+                },
+                sorted(defaulted_fields),
+            )
+
+        if isinstance(data, dict) and data.get("status") not in ("unavailable", "not_present_in_config"):
+            return apply_to_record(data), sorted(defaulted_fields)
+
         if isinstance(data, list):
+            return (
+                [apply_to_record(item) if isinstance(item, dict) else item for item in data],
+                sorted(defaulted_fields),
+            )
+
+        return data, sorted(defaulted_fields)
+
+    @staticmethod
+    def _trim(data: Any, max_items: int = 8, max_str_len: int = 240) -> Any:
+        if isinstance(data, list):
+            if len(data) == 1:
+                return EntityExtractor._trim(data[0], max_items, max_str_len)
             return {
                 "results": [EntityExtractor._trim(x, max_items, max_str_len) for x in data[:max_items]],
                 "total_items": len(data),
@@ -322,50 +445,116 @@ class EntityExtractor:
         metadata: Optional[BackupMetadata],
         scope_name: str,
         is_global: bool,
-        max_items: int = 6,
+        max_items: int = 8,
     ) -> Dict[str, Any]:
-        """Extrae el fragmento limpio, los defaults aplicables y los aliases relevantes."""
+        """Extrae el fragmento limpio, pre-fusiona defaults, desempaqueta 1-elemento y mide extract_ms."""
+        t0 = time.perf_counter()
         fw_version = metadata.version if metadata else "7.2.x"
-        cfg = self.get_entity_config(rule.entity)
-        aliases = self.resolve_field_aliases(rule.entity, rule.fields)
-        defaults = self.resolve_applicable_defaults(rule.entity, fw_version)
 
-        synthetic_key = cfg.get("synthetic_handler")
-        if synthetic_key:
-            raw_data = self._extract_synthetic(
-                synthetic_key=synthetic_key,
-                scope_ast=scope_ast,
-                full_tree=full_tree,
-                raw_text=raw_text,
-                metadata=metadata,
-                scope_name=scope_name,
-                is_global=is_global,
+        # 1. Validar precondición determinista si existe
+        if rule.precondition:
+            pre_entity = str(rule.precondition.get("__entity__") or rule.entity)
+            pre_defaults = self.resolve_applicable_defaults(pre_entity, fw_version)
+            pre_data = self._resolve_raw_entity(
+                pre_entity, scope_ast, full_tree, raw_text, metadata, scope_name, is_global
             )
-        else:
-            block_names = [
-                str(cmd).replace("config ", "").strip()
-                for cmd in cfg.get("cli_commands", [])
-            ]
-            fallback_block = rule.entity.replace("/", " ").strip()
-            if fallback_block and fallback_block not in block_names:
-                block_names.append(fallback_block)
+            pre_rec = pre_data if isinstance(pre_data, dict) else {}
+            if not self._matches_where(pre_rec, rule.precondition, pre_defaults):
+                return {
+                    "extract_ms": round((time.perf_counter() - t0) * 1000, 2),
+                    "defaulted_fields": [],
+                    "ast_fragment": {
+                        "status": "unavailable",
+                        "reason": f"Precondición no cumplida en '{pre_entity}'.",
+                    },
+                }
 
-            raw_data = self._find_section(scope_ast, block_names)
-            if raw_data is None and not is_global:
-                raw_data = self._find_section(full_tree.get("global", {}), block_names)
-            if raw_data is not None and not is_global:
-                raw_data = self._filter_vdom_items(raw_data, scope_name)
+        # 2. Reglas multi-entidad (ej. CIS-FGT-8.3.1)
+        if len(rule.entities) > 1:
+            combined_fragment: Dict[str, Any] = {}
+            all_defaulted: Set[str] = set()
+            any_present = False
+            for ent in rule.entities:
+                ent_defaults = self.resolve_applicable_defaults(ent, fw_version)
+                ent_aliases = self.resolve_field_aliases(ent, rule.fields)
+                raw_ent = self._resolve_raw_entity(
+                    ent, scope_ast, full_tree, raw_text, metadata, scope_name, is_global
+                )
+                if raw_ent is not None:
+                    any_present = True
+                    projected = self._project_fields(raw_ent, rule.fields, ent_aliases)
+                    trimmed = self._trim(projected, max_items=max_items)
+                    unwrapped, def_fields = self._merge_defaults_and_unwrap(
+                        trimmed, rule.fields, ent_defaults
+                    )
+                    combined_fragment[ent] = unwrapped
+                    all_defaulted.update(f"{ent}.{df}" for df in def_fields)
+                else:
+                    combined_fragment[ent] = {"status": "not_present_in_config"}
+
+            return {
+                "extract_ms": round((time.perf_counter() - t0) * 1000, 2),
+                "defaulted_fields": sorted(all_defaulted),
+                "ast_fragment": combined_fragment if any_present else {"status": "not_present_in_config"},
+            }
+
+        # 3. Regla de entidad única
+        defaults = self.resolve_applicable_defaults(rule.entity, fw_version)
+        aliases = self.resolve_field_aliases(rule.entity, rule.fields)
+        raw_data = self._resolve_raw_entity(
+            rule.entity, scope_ast, full_tree, raw_text, metadata, scope_name, is_global
+        )
 
         if raw_data is None:
-            ast_fragment: Any = {"status": "not_present_in_config"}
-        else:
-            projected = self._project_fields(raw_data, rule.fields, aliases)
-            ast_fragment = self._trim(projected, max_items=max_items)
+            return {
+                "extract_ms": round((time.perf_counter() - t0) * 1000, 2),
+                "defaulted_fields": [],
+                "ast_fragment": {"status": "not_present_in_config"},
+            }
+
+        # Aplicar pre-filtro 'where' si existe
+        if rule.where:
+            if isinstance(raw_data, dict) and isinstance(raw_data.get("results"), list):
+                filtered_items = [
+                    item
+                    for item in raw_data["results"]
+                    if isinstance(item, dict) and self._matches_where(item, rule.where, defaults)
+                ]
+                if not filtered_items:
+                    return {
+                        "extract_ms": round((time.perf_counter() - t0) * 1000, 2),
+                        "defaulted_fields": [],
+                        "ast_fragment": {
+                            "status": "unavailable",
+                            "reason": f"Ningún elemento en '{rule.entity}' cumple el filtro previo {rule.where}.",
+                        },
+                    }
+                raw_data = {**raw_data, "results": filtered_items}
+            elif isinstance(raw_data, list):
+                filtered_items = [
+                    item
+                    for item in raw_data
+                    if isinstance(item, dict) and self._matches_where(item, rule.where, defaults)
+                ]
+                if not filtered_items:
+                    return {
+                        "extract_ms": round((time.perf_counter() - t0) * 1000, 2),
+                        "defaulted_fields": [],
+                        "ast_fragment": {
+                            "status": "unavailable",
+                            "reason": f"Ningún elemento en '{rule.entity}' cumple el filtro previo {rule.where}.",
+                        },
+                    }
+                raw_data = filtered_items
+
+        projected = self._project_fields(raw_data, rule.fields, aliases)
+        trimmed = self._trim(projected, max_items=max_items)
+        ast_fragment, defaulted_fields = self._merge_defaults_and_unwrap(
+            trimmed, rule.fields, defaults
+        )
 
         return {
-            "entity": rule.entity,
-            "cli_commands": cfg.get("cli_commands", [])[:2],
-            "applicable_defaults": defaults,
-            "field_aliases": aliases,
+            "extract_ms": round((time.perf_counter() - t0) * 1000, 2),
+            "defaulted_fields": defaulted_fields,
             "ast_fragment": ast_fragment,
         }

@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from core_engine.prot_conf_parser import FortiOSConfParser
 from core_engine.prot_entity_extractor import EntityExtractor
@@ -27,7 +27,7 @@ SINGLE_RULE_PATH = BASE_DIR / "data" / "benchmarks" / "rule_input.json"
 OUTPUTS_DIR = BASE_DIR / "outputs"
 
 
-def load_rules(use_full_catalog: bool = False) -> List[AuditRule]:
+def load_rules(use_full_catalog: bool = False, limit: Optional[int] = None) -> List[AuditRule]:
     """Carga rule_input.json para pruebas rápidas o rule_catalog_input.json para lote."""
     source_path = CATALOG_PATH if use_full_catalog else SINGLE_RULE_PATH
     if not source_path.exists():
@@ -41,20 +41,10 @@ def load_rules(use_full_catalog: bool = False) -> List[AuditRule]:
         elif isinstance(loaded, list):
             raw_items = loaded
 
-    if not raw_items:
-        raw_items = [
-            {
-                "id": "DEMO_DNS_01",
-                "title": "Verificar servidores DNS configurados",
-                "scope": "GLOBAL",
-                "entity": "system/dns",
-                "fields": ["primary", "secondary"],
-                "requirement": "Debe existir al menos un servidor DNS primario configurado.",
-            }
-        ]
-
     if not use_full_catalog:
         raw_items = raw_items[:1]
+    elif limit is not None:
+        raw_items = raw_items[:limit]
 
     return [AuditRule.from_dict(item) for item in raw_items if isinstance(item, dict)]
 
@@ -74,7 +64,7 @@ def append_control_responses(new_entries: List[Dict[str, Any]]) -> None:
     target.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def main(use_full_catalog: bool = False) -> None:
+def main(use_full_catalog: bool = False, limit: Optional[int] = None) -> None:
     OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
     raw_conf = CONF_PATH.read_text(encoding="utf-8")
 
@@ -82,7 +72,7 @@ def main(use_full_catalog: bool = False) -> None:
     metadata = topology.inspect_metadata(raw_conf)
     scopes = topology.detect_evaluation_scopes(raw_conf)
 
-    rules = load_rules(use_full_catalog=use_full_catalog)
+    rules = load_rules(use_full_catalog=use_full_catalog, limit=limit)
     extractor = EntityExtractor(sections_path=SECTIONS_PATH)
     required_blocks = extractor.collect_required_cli_blocks(rules)
 
@@ -104,6 +94,7 @@ def main(use_full_catalog: bool = False) -> None:
         if incompat_reason or not matching_scopes:
             reason = incompat_reason or f"Sin ámbitos compatibles para scope '{rule.scope}'."
             finding = build_not_applicable_finding(rule, scope_name="N/A", reason=reason)
+            finding.parse_ms = parse_ms
             findings.append(finding)
             control_log_entries.append(
                 {
@@ -126,23 +117,21 @@ def main(use_full_catalog: bool = False) -> None:
                 metadata=metadata,
                 scope_name=scope_name,
                 is_global=is_global,
-                max_items=6,
+                max_items=8,
             )
-            rule_context = ContextBuilder.build(
-                rule=rule,
-                extracted_entity=extracted,
-                scope_name=scope_name,
-                is_global=is_global,
-                fw_version=metadata.version,
-            )
-
+            extract_ms = extracted.get("extract_ms", 0.0)
             ast_frag = extracted.get("ast_fragment")
+
+            # Omitir LLM si el fragmento no existe o no aplica en este ámbito
             if isinstance(ast_frag, dict) and ast_frag.get("status") in (
                 "unavailable",
                 "not_present_in_config",
             ):
                 reason = ast_frag.get("reason") or f"Sección '{rule.entity}' no configurada en '{scope_name}'."
                 finding = build_not_applicable_finding(rule, scope_name=scope_name, reason=reason)
+                finding.parse_ms = parse_ms
+                finding.extract_ms = extract_ms
+                finding.ast_fragment_sent = ast_frag
                 findings.append(finding)
                 control_log_entries.append(
                     {
@@ -151,10 +140,12 @@ def main(use_full_catalog: bool = False) -> None:
                         **finding.to_dict(),
                     }
                 )
-                print(f"[NOT_APPLICABLE] {rule.id} ({scope_name}) | Omitido LLM (sin datos en AST)")
+                print(f"[NOT_APPLICABLE] {rule.id} ({scope_name}) | Omitido LLM (AST vacío)")
                 continue
 
+            rule_context = ContextBuilder.build(rule=rule, extracted_entity=extracted)
             outcome = client.evaluate_context(rule_context)
+
             last_context_sent = rule_context
             last_llm_outcome = {
                 "success": outcome.success,
@@ -178,6 +169,11 @@ def main(use_full_catalog: bool = False) -> None:
                     reason=outcome.error or "No se obtuvo respuesta válida del modelo.",
                 )
 
+            finding.parse_ms = parse_ms
+            finding.extract_ms = extract_ms
+            finding.llm_ms = outcome.elapsed_ms
+            finding.ast_fragment_sent = ast_frag
+
             findings.append(finding)
             control_log_entries.append(
                 {
@@ -188,7 +184,7 @@ def main(use_full_catalog: bool = False) -> None:
             )
             print(
                 f"[{finding.status.value}] {rule.id} ({scope_name}) | "
-                f"Score: {finding.compliance_score}% | {outcome.elapsed_ms} ms"
+                f"Score: {finding.compliance_score}% | AST: {parse_ms}ms | LLM: {outcome.elapsed_ms}ms"
             )
             print(f"  Resumen: {finding.summary}")
 
@@ -236,7 +232,7 @@ def main(use_full_catalog: bool = False) -> None:
                     "parse_ms": parse_ms,
                     "total_controls": summary.total_controls,
                     "global_score": summary.score,
-                    "total_llm_ms": round(sum(x.elapsed_ms for x in findings), 2),
+                    "total_llm_ms": round(sum(x.llm_ms for x in findings), 2),
                 },
                 ensure_ascii=False,
             )
@@ -245,5 +241,4 @@ def main(use_full_catalog: bool = False) -> None:
 
 
 if __name__ == "__main__":
-    # Cambia a True cuando quieras correr todo rule_catalog_input.json
-    main(use_full_catalog=False)
+    main(use_full_catalog=False, limit=None)

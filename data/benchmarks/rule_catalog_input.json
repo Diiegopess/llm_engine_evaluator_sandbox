@@ -2,2006 +2,921 @@
   "name": "CIS FortiGate Benchmark",
   "code": "CIS_FORTIGATE_70_V120",
   "standard": "CIS",
-  "description": "Perfil integral de auditoría y endurecimiento de seguridad basado en el benchmark oficial CIS FortiGate v1.2.0 para ramas 6.4 a 8.0.",
   "version": "1.2.0",
   "target_platform": "fortigate",
-  "category": "compliance",
   "rules": [
     {
-      "rule_id": "CIS-FGT-1.1",
+      "id": "CIS-FGT-1.1",
       "title": "1.1 Ensure DNS server is configured",
-      "description": "Verifica que los servidores DNS primario y secundario estén configurados con direcciones IP públicas o privadas válidas y distintas a 0.0.0.0.",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/dns",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "primary",
-            "operator": "not_in",
-            "forbidden": ["0.0.0.0"],
-            "description": "El servidor DNS primario debe estar configurado con una IP resolutora válida."
-          },
-          {
-            "field": "secondary",
-            "operator": "not_in",
-            "forbidden": ["0.0.0.0"],
-            "description": "El servidor DNS secundario debe estar configurado para garantizar redundancia."
-          }
-        ]
-      },
-      "remediation": "config system dns\n  set primary <ip_address>\n  set secondary <ip_address>\nend",
-      "rationale": "El uso de servidores DNS no confiables o no configurados expone las resoluciones a envenenamiento de caché (DNS cache poisoning), secuestro de dominios y ataques Man-in-the-Middle (MitM).",
       "category": "Network Settings",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/dns",
+      "fields": ["primary", "secondary"],
+      "mode": "must_be_configured",
+      "forbidden": ["0.0.0.0", "96.45.45.45", "96.45.46.46"],
+      "requirement": "Los servidores DNS primario y secundario deben estar configurados con direcciones IP válidas y personalizadas (distintas de 0.0.0.0 y de los DNS por defecto de FortiGuard).",
+      "remediation": "config system dns\n  set primary <ip_address>\n  set secondary <ip_address>\nend"
     },
     {
-      "rule_id": "CIS-FGT-1.2",
+      "id": "CIS-FGT-1.2",
       "title": "1.2 Ensure intra-zone traffic is not always allowed",
-      "description": "Verifica que el tráfico entre interfaces que pertenecen a una misma zona de red esté denegado de forma predeterminada.",
       "severity": "MEDIUM",
-      "scope": "VDOM",
-      "target_endpoint": "system/zone",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "checks": [
-          {
-            "field": "intrazone",
-            "operator": "equals",
-            "expected": "deny",
-            "description": "El parámetro 'intrazone' debe estar explícitamente en 'deny' para requerir reglas de firewall explícitas."
-          }
-        ]
-      },
-      "remediation": "config system zone\n  edit \"<zone_name>\"\n    set intrazone deny\n  next\nend",
-      "rationale": "Permitir el tráfico intrazona de forma automática omite la inspección de políticas de seguridad, lo que facilita el movimiento lateral de atacantes entre segmentos que comparten la misma zona lógica.",
       "category": "Network Settings",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "system/zone",
+      "fields": ["name", "intrazone"],
+      "mode": "must_equal",
+      "expected": "deny",
+      "requirement": "El parámetro 'intrazone' de cada zona de red debe estar explícitamente en 'deny'.",
+      "remediation": "config system zone\n  edit \"<zone_name>\"\n    set intrazone deny\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-1.3",
+      "id": "CIS-FGT-1.3",
       "title": "1.3 Disable all management related services on WAN port",
-      "description": "Verifica que las interfaces con rol WAN o exposición externa no tengan servicios de administración (HTTP, HTTPS, SSH, TELNET, SNMP, RADIUS-ACCT) expuestos hacia Internet.",
       "severity": "HIGH",
-      "scope": "VDOM",
-      "target_endpoint": "network/wan_interface",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "checks": [
-          {
-            "field": "allowaccess",
-            "operator": "disjoint_tokens",
-            "forbidden": ["https", "http", "ssh", "snmp", "radius-acct", "telnet"],
-            "description": "La interfaz de salida pública no debe contener protocolos administrativos en su directiva allowaccess."
-          }
-        ]
-      },
-      "remediation": "config system interface\n  edit \"<wan_interface>\"\n    unselect allowaccess https ssh snmp http radius-acct telnet\n  next\nend",
-      "rationale": "Exponer interfaces de gestión en perímetros no confiables permite ataques de fuerza bruta remota, explotación directa de vulnerabilidades web (CVEs de FortiOS) y escaneo de puertos por actores maliciosos.",
       "category": "Network Settings",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "network/wan_interface",
+      "fields": ["name", "allowaccess"],
+      "mode": "must_not_contain",
+      "forbidden": ["https", "http", "ssh", "snmp", "radius-acct", "telnet"],
+      "requirement": "Ninguna interfaz WAN de salida pública debe tener protocolos administrativos (https, http, ssh, snmp, radius-acct, telnet) en su directiva 'allowaccess'.",
+      "remediation": "config system interface\n  edit \"<wan_interface>\"\n    unselect allowaccess https ssh snmp http radius-acct telnet\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.1.1",
+      "id": "CIS-FGT-2.1.1",
       "title": "2.1.1 Ensure 'Pre-Login Banner' is set",
-      "description": "Verifica que la notificación legal previa a la autenticación (pre-login-banner) se encuentre habilitada.",
       "severity": "LOW",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/global",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "pre-login-banner",
-            "operator": "equals",
-            "expected": "enable",
-            "description": "El banner legal previo debe estar configurado en 'enable'."
-          }
-        ]
-      },
-      "remediation": "config system global\n  set pre-login-banner enable\nend",
-      "rationale": "Establece un aviso de advertencia vinculante que descalifica el acceso no autorizado y sustenta acciones legales contra intrusiones no autorizadas.",
       "category": "System Settings - General",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/global",
+      "fields": ["pre-login-banner"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "El banner previo al inicio de sesión ('pre-login-banner') debe estar configurado en 'enable'.",
+      "remediation": "config system global\n  set pre-login-banner enable\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.1.2",
+      "id": "CIS-FGT-2.1.2",
       "title": "2.1.2 Ensure 'Post-Login-Banner' is set",
-      "description": "Verifica que el banner posterior al inicio de sesión esté habilitado para notificar al usuario autenticado sobre el monitoreo y las responsabilidades operativas.",
       "severity": "LOW",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/global",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "post-login-banner",
-            "operator": "equals",
-            "expected": "enable",
-            "description": "El banner posterior debe estar configurado en 'enable'."
-          }
-        ]
-      },
-      "remediation": "config system global\n  set post-login-banner enable\nend",
-      "rationale": "Confirma el consentimiento de auditoría y monitoreo continuo por parte de los operadores del sistema.",
       "category": "System Settings - General",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/global",
+      "fields": ["post-login-banner"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "El banner posterior al inicio de sesión ('post-login-banner') debe estar configurado en 'enable'.",
+      "remediation": "config system global\n  set post-login-banner enable\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.1.3",
+      "id": "CIS-FGT-2.1.3",
       "title": "2.1.3 Ensure timezone is properly configured",
-      "description": "Verifica que la zona horaria del dispositivo esté definida conforme a la ubicación geográfica de la infraestructura.",
       "severity": "LOW",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/global",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "timezone",
-            "operator": "not_empty",
-            "description": "El parámetro timezone debe contener un identificador geográfico válido."
-          }
-        ]
-      },
-      "remediation": "config system global\n  set timezone <timezone_id>\nend",
-      "rationale": "Una zona horaria inexacta invalida la correlación temporal de registros forenses en SIEM y genera discrepancias en certificados PKI.",
       "category": "System Settings - General",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/global",
+      "fields": ["timezone"],
+      "mode": "must_be_configured",
+      "requirement": "El parámetro 'timezone' debe estar configurado con un identificador de zona horaria válido y no vacío.",
+      "remediation": "config system global\n  set timezone <timezone_id>\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.1.4",
+      "id": "CIS-FGT-2.1.4",
       "title": "2.1.4 Ensure correct system time is configured through NTP",
-      "description": "Verifica que la sincronización horaria mediante NTP esté habilitada utilizando FortiGuard o servidores NTP corporativos.",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/ntp",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "ntpsync",
-            "operator": "equals",
-            "expected": "enable",
-            "description": "El servicio 'ntpsync' debe estar en 'enable'."
-          },
-          {
-            "any_of": [
-              {
-                "field": "type",
-                "operator": "equals",
-                "expected": "fortiguard",
-                "description": "Sincronizado vía servidores FortiGuard."
-              },
-              {
-                "field": "ntpserver",
-                "operator": "not_empty",
-                "description": "Sincronizado vía servidores NTP autorizados."
-              }
-            ]
-          }
-        ]
-      },
-      "remediation": "config system ntp\n  set ntpsync enable\n  set type fortiguard\nend",
-      "rationale": "Garantiza marcas de tiempo idénticas entre firewalls y colectores de eventos, requisito indispensable para el análisis forense y el funcionamiento de túneles IPsec.",
       "category": "System Settings - General",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/ntp",
+      "fields": ["ntpsync", "type", "ntpserver"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "La sincronización NTP ('ntpsync') debe estar en 'enable' usando 'type: fortiguard' o servidores configurados en 'ntpserver'.",
+      "remediation": "config system ntp\n  set ntpsync enable\n  set type fortiguard\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.1.5",
+      "id": "CIS-FGT-2.1.5",
       "title": "2.1.5 Ensure hostname is set",
-      "description": "Verifica que el nombre de host del firewall haya sido modificado respecto a los valores predeterminados de fábrica.",
       "severity": "LOW",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/global",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "hostname",
-            "operator": "not_empty",
-            "description": "El hostname no debe ser una cadena vacía."
-          },
-          {
-            "field": "hostname",
-            "operator": "not_regex_match",
-            "expected": "^(FortiGate|FGT|FG-)",
-            "description": "El hostname no debe comenzar con el identificador de modelo genérico."
-          }
-        ]
-      },
-      "remediation": "config system global\n  set hostname \"<Corporate_Firewall_Name>\"\nend",
-      "rationale": "Evita revelar detalles del modelo de hardware a atacantes y asegura la trazabilidad dentro de la gestión de activos y monitoreo.",
       "category": "System Settings - General",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/global",
+      "fields": ["hostname"],
+      "mode": "must_be_configured",
+      "forbidden": ["FortiGate", "FGT", "FG-"],
+      "requirement": "El 'hostname' debe estar configurado con un nombre corporativo y no usar el prefijo genérico de fábrica (FortiGate, FGT o FG-).",
+      "remediation": "config system global\n  set hostname \"<Corporate_Firewall_Name>\"\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.1.6",
+      "id": "CIS-FGT-2.1.6",
       "title": "2.1.6 Ensure the latest firmware is installed",
-      "description": "Verifica que el dispositivo ejecute una versión de firmware parcheada y en una rama oficialmente soportada (7.2.10+, 7.4.x o 7.6.x; las ramas 6.4 y 7.0 alcanzaron End of Support).",
       "severity": "HIGH",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/status",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "version",
-            "operator": "version_satisfies",
-            "expected": ">=7.2.10",
-            "description": "El dispositivo debe ejecutar un release con soporte activo y parches de seguridad vigentes (>= 7.2.10)."
-          }
-        ]
-      },
-      "remediation": "Actualice el dispositivo al último parche de mantenimiento GA siguiendo la matriz de actualización recomendada por Fortinet.",
-      "rationale": "Las versiones desactualizadas de firmware contienen vulnerabilidades conocidas (CVE) explotadas activamente por atacantes.",
       "category": "System Settings - General",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/status",
+      "fields": ["version"],
+      "requirement": "La versión de firmware instalada debe corresponder a una rama con soporte activo y parches vigentes (>= 7.2.10, 7.4.x o 7.6.x).",
+      "remediation": "Actualice el dispositivo al último parche de mantenimiento GA siguiendo la matriz de actualización recomendada por Fortinet."
     },
     {
-      "rule_id": "CIS-FGT-2.1.7",
+      "id": "CIS-FGT-2.1.7",
       "title": "2.1.7 Disable USB Firmware and configuration installation",
-      "description": "Verifica que la carga automática de imágenes de firmware y respaldos a través de puertos USB esté deshabilitada.",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/auto-install",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "auto-install-config",
-            "operator": "equals",
-            "expected": "disable",
-            "description": "La instalación de configuraciones por USB debe estar deshabilitada."
-          },
-          {
-            "field": "auto-install-image",
-            "operator": "equals",
-            "expected": "disable",
-            "description": "La actualización de firmware por USB debe estar deshabilitada."
-          }
-        ]
-      },
-      "remediation": "config system auto-install\n  set auto-install-config disable\n  set auto-install-image disable\nend",
-      "rationale": "Evita que un atacante con acceso físico modifique la configuración o instale firmware malicioso mediante una memoria USB manipulada.",
       "category": "System Settings - General",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/auto-install",
+      "fields": ["auto-install-config", "auto-install-image"],
+      "mode": "must_equal",
+      "expected": "disable",
+      "requirement": "Tanto 'auto-install-config' como 'auto-install-image' deben estar en 'disable'.",
+      "remediation": "config system auto-install\n  set auto-install-config disable\n  set auto-install-image disable\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.1.8",
+      "id": "CIS-FGT-2.1.8",
       "title": "2.1.8 Disable static keys for TLS",
-      "description": "Verifica que los cifradores con claves estáticas de TLS estén deshabilitados en todo el sistema.",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/global",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "ssl-static-key-ciphers",
-            "operator": "equals",
-            "expected": "disable",
-            "description": "ssl-static-key-ciphers debe estar en 'disable'."
-          }
-        ]
-      },
-      "remediation": "config system global\n  set ssl-static-key-ciphers disable\nend",
-      "rationale": "Garantiza Perfect Forward Secrecy (PFS), impidiendo que el compromiso futuro de una clave privada permita descifrar tráfico capturado previamente.",
       "category": "System Settings - General",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/global",
+      "fields": ["ssl-static-key-ciphers"],
+      "mode": "must_equal",
+      "expected": "disable",
+      "requirement": "El parámetro 'ssl-static-key-ciphers' debe estar configurado en 'disable'.",
+      "remediation": "config system global\n  set ssl-static-key-ciphers disable\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.1.9",
+      "id": "CIS-FGT-2.1.9",
       "title": "2.1.9 Enable Global Strong Encryption",
-      "description": "Verifica que la directiva de cifrado robusto (strong-crypto) esté habilitada a nivel global.",
       "severity": "HIGH",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/global",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "strong-crypto",
-            "operator": "equals",
-            "expected": "enable",
-            "description": "strong-crypto debe estar configurado en 'enable'."
-          }
-        ]
-      },
-      "remediation": "config system global\n  set strong-crypto enable\nend",
-      "rationale": "Fuerza a FortiOS a deshabilitar algoritmos criptográficos débiles u obsoletos (como 3DES, RC4 y MD5) en todos los servicios de administración y túneles.",
       "category": "System Settings - General",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/global",
+      "fields": ["strong-crypto"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "El parámetro global 'strong-crypto' debe estar configurado en 'enable'.",
+      "remediation": "config system global\n  set strong-crypto enable\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.1.10",
+      "id": "CIS-FGT-2.1.10",
       "title": "2.1.10 Ensure management GUI listens on secure TLS version",
-      "description": "Verifica que la consola administrativa HTTPS escuche únicamente bajo versiones de TLS seguras (TLS 1.2 o TLS 1.3).",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/global",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "admin-https-ssl-versions",
-            "operator": "disjoint_tokens",
-            "forbidden": ["sslv3", "tlsv1-0", "tlsv1-1"],
-            "description": "La consola HTTPS no debe permitir SSLv3, TLS 1.0 ni TLS 1.1."
-          }
-        ]
-      },
-      "remediation": "config system global\n  set admin-https-ssl-versions tlsv1-2 tlsv1-3\nend",
-      "rationale": "TLS 1.0 y 1.1 contienen debilidades conocidas frente a ataques como POODLE o BEAST, comprometiendo la confidencialidad de las credenciales de gestión.",
       "category": "System Settings - General",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/global",
+      "fields": ["admin-https-ssl-versions"],
+      "mode": "must_not_contain",
+      "forbidden": ["sslv3", "tlsv1-0", "tlsv1-1"],
+      "requirement": "La directiva 'admin-https-ssl-versions' solo debe permitir TLS 1.2 o TLS 1.3 y no incluir sslv3, tlsv1-0 ni tlsv1-1.",
+      "remediation": "config system global\n  set admin-https-ssl-versions tlsv1-2 tlsv1-3\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.2.1",
+      "id": "CIS-FGT-2.2.1",
       "title": "2.2.1 Ensure 'Password Policy' is enabled",
-      "description": "Verifica que la política de contraseñas exija longitud mínima de 8 caracteres, caracteres especiales, números, mayúsculas, minúsculas, expiración periódica y prohíba la reutilización.",
       "severity": "HIGH",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/password-policy",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          { "field": "status", "operator": "equals", "expected": "enable" },
-          { "field": "apply-to", "operator": "contains_token", "expected": "admin-password" },
-          { "field": "minimum-length", "operator": "gte", "expected": 8 },
-          { "field": "min-lower-case-letter", "operator": "gte", "expected": 1 },
-          { "field": "min-upper-case-letter", "operator": "gte", "expected": 1 },
-          { "field": "min-non-alphanumeric", "operator": "gte", "expected": 1 },
-          { "field": "min-number", "operator": "gte", "expected": 1 },
-          { "field": "expire-status", "operator": "equals", "expected": "enable" },
-          { "field": "expire-day", "operator": "lte", "expected": 90 },
-          { "field": "reuse-password", "operator": "equals", "expected": "disable" }
-        ]
-      },
-      "remediation": "config system password-policy\n  set status enable\n  set apply-to admin-password\n  set minimum-length 8\n  set min-lower-case-letter 1\n  set min-upper-case-letter 1\n  set min-non-alphanumeric 1\n  set min-number 1\n  set expire-status enable\n  set expire-day 90\n  set reuse-password disable\nend",
-      "rationale": "Las contraseñas débiles o estáticas son blanco de ataques de fuerza bruta, ataques de diccionario y técnicas de credential stuffing.",
       "category": "System Settings - Password Policy",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/password-policy",
+      "fields": [
+        "status",
+        "apply-to",
+        "minimum-length",
+        "min-lower-case-letter",
+        "min-upper-case-letter",
+        "min-non-alphanumeric",
+        "min-number",
+        "expire-status",
+        "expire-day",
+        "reuse-password"
+      ],
+      "requirement": "La política de contraseñas debe tener status='enable', aplicar a 'admin-password', minimum-length >= 8, al menos 1 minúscula, 1 mayúscula, 1 carácter especial y 1 número, expire-status='enable' con expire-day <= 90, y reuse-password='disable'.",
+      "remediation": "config system password-policy\n  set status enable\n  set apply-to admin-password\n  set minimum-length 8\n  set min-lower-case-letter 1\n  set min-upper-case-letter 1\n  set min-non-alphanumeric 1\n  set min-number 1\n  set expire-status enable\n  set expire-day 90\n  set reuse-password disable\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.2.2",
+      "id": "CIS-FGT-2.2.2",
       "title": "2.2.2 Ensure administrator password retries and lockout time are configured",
-      "description": "Verifica que el umbral de reintentos fallidos de autenticación administrativa sea de máximo 3 intentos y la duración del bloqueo sea de al menos 60 segundos.",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/global",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "admin-lockout-threshold",
-            "operator": "range_inclusive",
-            "expected": [1, 3]
-          },
-          {
-            "field": "admin-lockout-duration",
-            "operator": "gte",
-            "expected": 60
-          }
-        ]
-      },
-      "remediation": "config system global\n  set admin-lockout-threshold 3\n  set admin-lockout-duration 60\nend",
-      "rationale": "Bloquear temporalmente las cuentas tras reintentos fallidos mitiga los ataques automáticos de adivinación de credenciales.",
       "category": "System Settings - Password Policy",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/global",
+      "fields": ["admin-lockout-threshold", "admin-lockout-duration"],
+      "mode": "in_range",
+      "expected": [1, 3],
+      "requirement": "El umbral 'admin-lockout-threshold' debe estar entre 1 y 3 intentos, y 'admin-lockout-duration' debe ser mayor o igual a 60 segundos.",
+      "remediation": "config system global\n  set admin-lockout-threshold 3\n  set admin-lockout-duration 60\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.3.1",
+      "id": "CIS-FGT-2.3.1",
       "title": "2.3.1 Ensure only SNMPv3 is enabled",
-      "description": "Verifica que no existan comunidades SNMPv1 o SNMPv2c activas en el firewall.",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/snmp/community",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "checks": [
-          {
-            "field": "status",
-            "operator": "equals",
-            "expected": "disable",
-            "description": "No deben existir comunidades SNMPv1/v2c habilitadas."
-          }
-        ],
-        "precondition": {
-          "target_endpoint": "system/snmp/sysinfo",
-          "field": "status",
-          "operator": "equals",
-          "expected": "enable"
-        }
-      },
-      "remediation": "config system snmp community\n  purge\nend",
-      "rationale": "SNMPv1 y SNMPv2c transmiten credenciales (community strings) e información del sistema en texto claro sin cifrado.",
       "category": "System Settings - SNMP",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/snmp/community",
+      "fields": ["name", "status"],
+      "precondition": {
+        "__entity__": "system/snmp/sysinfo",
+        "status": "enable"
+      },
+      "mode": "must_equal",
+      "expected": "disable",
+      "requirement": "Ninguna comunidad SNMPv1/v2c debe tener 'status' en 'enable'.",
+      "remediation": "config system snmp community\n  purge\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.3.2",
+      "id": "CIS-FGT-2.3.2",
       "title": "2.3.2 Allow only trusted hosts in SNMPv3",
-      "description": "Verifica que los usuarios SNMPv3 tengan delimitadas las direcciones IP de los hosts de notificación y monitoreo autorizados.",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/snmp/user",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "checks": [
-          {
-            "field": "notify-hosts",
-            "operator": "not_empty",
-            "description": "Debe definirse un host de monitoreo."
-          },
-          {
-            "field": "notify-hosts",
-            "operator": "disjoint_tokens",
-            "forbidden": ["0.0.0.0", "0.0.0.0/0"],
-            "description": "No se permite 0.0.0.0 como host de escucha."
-          }
-        ]
-      },
-      "remediation": "config system snmp user\n  edit \"<user_name>\"\n    set notify-hosts <monitoring_server_ip>\n  next\nend",
-      "rationale": "Restringe la telemetría del dispositivo a las plataformas autorizadas de monitoreo de red (NMS).",
       "category": "System Settings - SNMP",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/snmp/user",
+      "fields": ["name", "notify-hosts"],
+      "mode": "must_be_configured",
+      "forbidden": ["0.0.0.0", "0.0.0.0/0"],
+      "requirement": "Cada usuario SNMPv3 debe tener 'notify-hosts' configurado con IPs de monitoreo específicas y distintas de 0.0.0.0 o 0.0.0.0/0.",
+      "remediation": "config system snmp user\n  edit \"<user_name>\"\n    set notify-hosts <monitoring_server_ip>\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.4.1",
+      "id": "CIS-FGT-2.4.1",
       "title": "2.4.1 Ensure default 'admin' password is changed",
-      "description": "Verifica que todas las cuentas administrativas cuenten con una contraseña local definida o utilicen autenticación remota mediante servidores externos.",
       "severity": "CRITICAL",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/admin",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "checks": [
-          {
-            "any_of": [
-              {
-                "field": "password",
-                "operator": "not_empty",
-                "description": "Contraseña local establecida."
-              },
-              {
-                "field": "remote-auth",
-                "operator": "equals",
-                "expected": "enable",
-                "description": "Autenticación delegada a servidor remoto."
-              }
-            ]
-          }
-        ]
-      },
-      "remediation": "config system admin\n  edit \"admin\"\n    set password <strong_password>\n  next\nend",
-      "rationale": "Mantener contraseñas vacías o predeterminadas en cuentas privilegiadas permite el compromiso inmediato del dispositivo.",
       "category": "System Settings - Administrators",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/admin",
+      "fields": ["name", "password", "remote-auth"],
+      "mode": "must_be_configured",
+      "requirement": "Cada cuenta administrativa debe tener un valor configurado en 'password' o tener 'remote-auth' en 'enable'.",
+      "remediation": "config system admin\n  edit \"admin\"\n    set password <strong_password>\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.4.2",
+      "id": "CIS-FGT-2.4.2",
       "title": "2.4.2 Ensure all login accounts have specific trusted hosts enabled",
-      "description": "Verifica que cada cuenta administrativa restrinja su acceso a rangos IP o subredes de confianza (trusthost) y no permita conexiones globales (0.0.0.0/0).",
       "severity": "HIGH",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/admin",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "checks": [
-          {
-            "any_of": [
-              {
-                "field": "trusthost1",
-                "operator": "not_regex_match",
-                "expected": "^(\\[?['\"]?0\\.0\\.0\\.0.*)?$",
-                "description": "El administrador tiene definida una subred o host específico en trusthost1."
-              },
-              {
-                "field": "trusthost2",
-                "operator": "not_regex_match",
-                "expected": "^(\\[?['\"]?0\\.0\\.0\\.0.*)?$",
-                "description": "El administrador tiene definida una subred o host específico en trusthost2."
-              },
-              {
-                "field": "trusthost3",
-                "operator": "not_regex_match",
-                "expected": "^(\\[?['\"]?0\\.0\\.0\\.0.*)?$",
-                "description": "El administrador tiene definida una subred o host específico en trusthost3."
-              },
-              {
-                "field": "trusthost4",
-                "operator": "not_regex_match",
-                "expected": "^(\\[?['\"]?0\\.0\\.0\\.0.*)?$",
-                "description": "El administrador tiene definida una subred o host específico en trusthost4."
-              },
-              {
-                "field": "trusthost5",
-                "operator": "not_regex_match",
-                "expected": "^(\\[?['\"]?0\\.0\\.0\\.0.*)?$",
-                "description": "El administrador tiene definida una subred o host específico en trusthost5."
-              },
-              {
-                "field": "trusthost6",
-                "operator": "not_regex_match",
-                "expected": "^(\\[?['\"]?0\\.0\\.0\\.0.*)?$",
-                "description": "El administrador tiene definida una subred o host específico en trusthost6."
-              },
-              {
-                "field": "trusthost7",
-                "operator": "not_regex_match",
-                "expected": "^(\\[?['\"]?0\\.0\\.0\\.0.*)?$",
-                "description": "El administrador tiene definida una subred o host específico en trusthost7."
-              },
-              {
-                "field": "trusthost8",
-                "operator": "not_regex_match",
-                "expected": "^(\\[?['\"]?0\\.0\\.0\\.0.*)?$",
-                "description": "El administrador tiene definida una subred o host específico en trusthost8."
-              },
-              {
-                "field": "trusthost9",
-                "operator": "not_regex_match",
-                "expected": "^(\\[?['\"]?0\\.0\\.0\\.0.*)?$",
-                "description": "El administrador tiene definida una subred o host específico en trusthost9."
-              },
-              {
-                "field": "trusthost10",
-                "operator": "not_regex_match",
-                "expected": "^(\\[?['\"]?0\\.0\\.0\\.0.*)?$",
-                "description": "El administrador tiene definida una subred o host específico en trusthost10."
-              }
-            ]
-          }
-        ]
-      },
-      "remediation": "config system admin\n  edit \"<admin_user>\"\n    set trusthost1 <trusted_ip_or_subnet> <netmask>\n  next\nend",
-      "rationale": "El filtrado por origen para cuentas privilegiadas reduce drásticamente el impacto de credenciales comprometidas frente a intentos de conexión desde ubicaciones no autorizadas.",
       "category": "System Settings - Administrators",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/admin",
+      "fields": ["name", "trusthost1", "trusthost2", "trusthost3"],
+      "mode": "must_not_contain",
+      "forbidden": ["0.0.0.0", "0.0.0.0/0"],
+      "requirement": "Cada cuenta administrativa debe restringir el acceso mediante al menos un 'trusthost' específico y no permitir 0.0.0.0/0.",
+      "remediation": "config system admin\n  edit \"<admin_user>\"\n    set trusthost1 <trusted_ip_or_subnet> <netmask>\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.4.3",
+      "id": "CIS-FGT-2.4.3",
       "title": "2.4.3 Ensure admin accounts have least privilege profiles assigned",
-      "description": "Verifica que las cuentas administrativas tengan un perfil de acceso explícito asignado conforme al principio de mínimo privilegio.",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/admin",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "checks": [
-          {
-            "field": "accprofile",
-            "operator": "not_empty",
-            "description": "La cuenta debe tener un perfil accprofile asignado."
-          }
-        ]
-      },
-      "remediation": "config system admin\n  edit \"<admin_user>\"\n    set accprofile \"<least_privilege_profile>\"\n  next\nend",
-      "rationale": "Limita el impacto de errores operativos o cuentas comprometidas evitando que todos los administradores posean privilegios globales de super_admin.",
       "category": "System Settings - Administrators",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/admin",
+      "fields": ["name", "accprofile"],
+      "mode": "must_be_configured",
+      "requirement": "Cada cuenta administrativa debe tener un perfil 'accprofile' explícito asignado.",
+      "remediation": "config system admin\n  edit \"<admin_user>\"\n    set accprofile \"<least_privilege_profile>\"\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.4.4",
+      "id": "CIS-FGT-2.4.4",
       "title": "2.4.4 Ensure idle timeout time is configured",
-      "description": "Verifica que el tiempo de inactividad de las sesiones administrativas (admintimeout) sea de máximo 5 minutos.",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/global",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "admintimeout",
-            "operator": "range_inclusive",
-            "expected": [1, 5]
-          }
-        ]
-      },
-      "remediation": "config system global\n  set admintimeout 5\nend",
-      "rationale": "Cierra automáticamente las sesiones huérfanas en estaciones de trabajo desatendidas para evitar accesos indebidos.",
       "category": "System Settings - Administrators",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/global",
+      "fields": ["admintimeout"],
+      "mode": "in_range",
+      "expected": [1, 5],
+      "requirement": "El tiempo de inactividad administrativa ('admintimeout') debe estar entre 1 y 5 minutos.",
+      "remediation": "config system global\n  set admintimeout 5\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.4.5",
+      "id": "CIS-FGT-2.4.5",
       "title": "2.4.5 Ensure only encrypted access channels are enabled",
-      "description": "Verifica que ninguna interfaz de red permita protocolos administrativos sin cifrar (HTTP o Telnet).",
       "severity": "HIGH",
-      "scope": "VDOM",
-      "target_endpoint": "system/interface",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "checks": [
-          {
-            "field": "allowaccess",
-            "operator": "disjoint_tokens",
-            "forbidden": ["http", "telnet"]
-          }
-        ]
-      },
-      "remediation": "config system interface\n  edit \"<interface_name>\"\n    unselect allowaccess http telnet\n  next\nend",
-      "rationale": "HTTP y Telnet transmiten credenciales administrativas en texto plano, susceptibles a intercepción en red local o tránsito.",
       "category": "System Settings - Administrators",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "system/interface",
+      "fields": ["name", "allowaccess"],
+      "mode": "must_not_contain",
+      "forbidden": ["http", "telnet"],
+      "requirement": "Ninguna interfaz de red debe permitir los protocolos sin cifrar 'http' o 'telnet' en 'allowaccess'.",
+      "remediation": "config system interface\n  edit \"<interface_name>\"\n    unselect allowaccess http telnet\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.4.6",
+      "id": "CIS-FGT-2.4.6",
       "title": "2.4.6 Apply Local-in Policies",
-      "description": "Verifica que existan políticas de firewall de tipo Local-in configuradas para restringir el tráfico entrante destinado a la propia máquina.",
       "severity": "MEDIUM",
-      "scope": "VDOM",
-      "target_endpoint": "firewall/local-in-policy",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "policyid",
-        "require_non_empty": true,
-        "checks": [
-          {
-            "field": "intf",
-            "operator": "not_empty"
-          },
-          {
-            "any_of": [
-              {
-                "field": "action",
-                "operator": "equals",
-                "expected": "deny",
-                "description": "Política Local-in de denegación explícita."
-              },
-              {
-                "all_of": [
-                  { "field": "action", "operator": "equals", "expected": "accept" },
-                  { "field": "srcaddr", "operator": "disjoint_tokens", "forbidden": ["all"] }
-                ]
-              }
-            ]
-          }
-        ]
-      },
-      "remediation": "config firewall local-in-policy\n  edit 1\n    set intf \"<interface>\"\n    set srcaddr \"<trusted_sources>\"\n    set dstaddr \"all\"\n    set action accept\n    set service \"HTTPS\" \"SSH\"\n    set schedule \"always\"\n  next\nend",
-      "rationale": "Las políticas Local-in actúan antes de la pila de servicios del sistema operativo, descartando tráfico malicioso antes de consumir ciclos de CPU.",
       "category": "System Settings - Administrators",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "firewall/local-in-policy",
+      "fields": ["policyid", "intf", "srcaddr", "action"],
+      "requirement": "Deben existir políticas Local-in con 'intf' definido que denieguen tráfico ('action: deny') o restrinjan 'srcaddr' a orígenes específicos (distintos de 'all').",
+      "remediation": "config firewall local-in-policy\n  edit 1\n    set intf \"<interface>\"\n    set srcaddr \"<trusted_sources>\"\n    set dstaddr \"all\"\n    set action accept\n    set service \"HTTPS\" \"SSH\"\n    set schedule \"always\"\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.4.7",
+      "id": "CIS-FGT-2.4.7",
       "title": "2.4.7 Ensure default Admin ports are changed",
-      "description": "Verifica que los puertos administrativos por defecto (80 y 443) hayan sido modificados y la redirección HTTP esté deshabilitada.",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/global",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "admin-port",
-            "operator": "not_in",
-            "forbidden": [80, "80", 8080, "8080"]
-          },
-          {
-            "field": "admin-sport",
-            "operator": "not_in",
-            "forbidden": [443, "443", 8443, "8443"]
-          },
-          {
-            "field": "admin-https-redirect",
-            "operator": "equals",
-            "expected": "disable"
-          }
-        ]
-      },
-      "remediation": "config system global\n  set admin-https-redirect disable\n  set admin-port 8082\n  set admin-sport 4343\nend",
-      "rationale": "Evita el escaneo automatizado contra puertos web estándares y previene colisiones con portales de autenticación de usuarios.",
       "category": "System Settings - Administrators",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/global",
+      "fields": ["admin-port", "admin-sport", "admin-https-redirect"],
+      "mode": "must_not_contain",
+      "forbidden": [80, 8080, 443, 8443],
+      "requirement": "Los puertos 'admin-port' y 'admin-sport' deben ser distintos de los valores por defecto (80, 8080, 443, 8443) y 'admin-https-redirect' debe estar en 'disable'.",
+      "remediation": "config system global\n  set admin-https-redirect disable\n  set admin-port 8082\n  set admin-sport 4343\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.5.1",
+      "id": "CIS-FGT-2.5.1",
       "title": "2.5.1 Ensure High Availability configuration is enabled",
-      "description": "Verifica que el firewall esté integrado en un cluster de Alta Disponibilidad (Active-Passive o Active-Active).",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/ha",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "mode",
-            "operator": "in_list",
-            "expected": ["a-p", "a-a"]
-          }
-        ]
-      },
-      "remediation": "config system ha\n  set mode a-p\n  set group-name \"FGT-HA\"\n  set password <password>\n  set hbdev \"<heartbeat_port>\" 50\nend",
-      "rationale": "Minimiza las interrupciones del servicio y garantiza la continuidad operativa ante fallas de hardware en nodos principales.",
       "category": "System Settings - High Availability",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/ha",
+      "fields": ["mode"],
+      "mode": "must_contain",
+      "expected": ["a-p", "a-a"],
+      "requirement": "El modo de Alta Disponibilidad ('mode') debe estar configurado en activo-pasivo ('a-p') o activo-activo ('a-a').",
+      "remediation": "config system ha\n  set mode a-p\n  set group-name \"FGT-HA\"\n  set password <password>\n  set hbdev \"<heartbeat_port>\" 50\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.5.2",
+      "id": "CIS-FGT-2.5.2",
       "title": "2.5.2 Ensure 'Monitor Interfaces' for High Availability devices is enabled",
-      "description": "Verifica que el cluster HA supervise las interfaces de red críticas para disparar la conmutación por error ante caídas de enlace.",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/ha",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "precondition": {
-          "field": "mode",
-          "operator": "in_list",
-          "expected": ["a-p", "a-a"]
-        },
-        "checks": [
-          {
-            "field": "monitor",
-            "operator": "not_empty"
-          }
-        ]
-      },
-      "remediation": "config system ha\n  set monitor \"<wan_interface>\" \"<lan_interface>\"\nend",
-      "rationale": "Permite que el cluster detecte desconexiones de cables o caídas de switches de capa 2 y conmute inmediatamente al nodo secundario sano.",
       "category": "System Settings - High Availability",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/ha",
+      "fields": ["mode", "monitor"],
+      "precondition": {
+        "mode": ["a-p", "a-a"]
+      },
+      "mode": "must_be_configured",
+      "requirement": "En un cluster HA activo, el parámetro 'monitor' debe contener las interfaces de red supervisadas.",
+      "remediation": "config system ha\n  set monitor \"<wan_interface>\" \"<lan_interface>\"\nend"
     },
     {
-      "rule_id": "CIS-FGT-2.5.3",
+      "id": "CIS-FGT-2.5.3",
       "title": "2.5.3 Ensure HA Reserved Management Interface is configured",
-      "description": "Verifica que exista una interfaz de gestión dedicada e independiente para cada nodo del cluster de Alta Disponibilidad.",
       "severity": "LOW",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/ha",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "precondition": {
-          "field": "mode",
-          "operator": "in_list",
-          "expected": ["a-p", "a-a"]
-        },
-        "checks": [
-          { "field": "ha-mgmt-status", "operator": "equals", "expected": "enable" },
-          { "field": "ha-mgmt-interfaces", "operator": "not_empty" }
-        ]
-      },
-      "remediation": "config system ha\n  set ha-mgmt-status enable\n  config ha-mgmt-interfaces\n    edit 1\n      set interface \"<mgmt_port>\"\n      set gateway <gateway_ip>\n    next\n  end\nend",
-      "rationale": "Permite diagnosticar, monitorear y actualizar el nodo pasivo sin necesidad de alterar el estado del enlace activo.",
       "category": "System Settings - High Availability",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/ha",
+      "fields": ["mode", "ha-mgmt-status", "ha-mgmt-interfaces"],
+      "precondition": {
+        "mode": ["a-p", "a-a"]
+      },
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "En un cluster HA activo, 'ha-mgmt-status' debe estar en 'enable' y 'ha-mgmt-interfaces' debe tener interfaces configuradas.",
+      "remediation": "config system ha\n  set ha-mgmt-status enable\n  config ha-mgmt-interfaces\n    edit 1\n      set interface \"<mgmt_port>\"\n      set gateway <gateway_ip>\n    next\n  end\nend"
     },
     {
-      "rule_id": "CIS-FGT-3.1",
+      "id": "CIS-FGT-3.1",
       "title": "3.1 Ensure that unused policies are reviewed regularly",
-      "description": "Verifica que no existan políticas de firewall deshabilitadas acumuladas en la base de reglas sin depurar.",
       "severity": "LOW",
-      "scope": "VDOM",
-      "target_endpoint": "firewall/policy",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "policyid",
-        "checks": [
-          {
-            "field": "status",
-            "operator": "equals",
-            "expected": "enable",
-            "description": "Las políticas deshabilitadas deben revisarse y eliminarse si ya no son necesarias."
-          }
-        ]
-      },
-      "remediation": "Revise las políticas deshabilitadas o con contador de uso en cero (Hit Count = 0) y elimine aquellas que correspondan a servicios descontinuados.",
-      "rationale": "Depurar reglas obsoletas simplifica la tabla de enrutamiento y filtrado y reduce el riesgo de exponer accesos no intencionados.",
       "category": "Policy and Objects",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "firewall/policy",
+      "fields": ["policyid", "name", "status"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "No deben existir políticas de firewall en estado 'disable' sin depurar.",
+      "remediation": "Revise las políticas deshabilitadas y elimine aquellas que correspondan a servicios descontinuados."
     },
     {
-      "rule_id": "CIS-FGT-3.2",
+      "id": "CIS-FGT-3.2",
       "title": "3.2 Ensure that policies do not use 'ALL' as Service",
-      "description": "Verifica que las políticas que permiten tráfico limiten los servicios a protocolos específicos y no utilicen el comodín 'ALL'.",
       "severity": "HIGH",
-      "scope": "VDOM",
-      "target_endpoint": "firewall/policy",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "policyid",
-        "filter": {
-          "all_of": [
-            { "field": "action", "operator": "equals", "value": "accept" },
-            { "field": "status", "operator": "equals", "value": "enable" }
-          ]
-        },
-        "checks": [
-          {
-            "any_of": [
-              { "field": "service", "operator": "nested_property_not_in", "forbidden": ["ALL"] },
-              { "field": "service", "operator": "disjoint_tokens", "forbidden": ["all"] }
-            ]
-          }
-        ]
-      },
-      "remediation": "config firewall policy\n  edit <policy_id>\n    set service \"<specific_services>\"\n  next\nend",
-      "rationale": "Permitir todos los servicios en una regla de aceptación anula el propósito del firewall de capa 4 al no restringir puertos no autorizados.",
       "category": "Policy and Objects",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "firewall/policy",
+      "fields": ["policyid", "name", "service"],
+      "where": {
+        "action": "accept",
+        "status": "enable"
+      },
+      "mode": "must_not_contain",
+      "forbidden": ["ALL", "all"],
+      "requirement": "Ninguna política activa de aceptación debe utilizar 'ALL' en 'service'; debe restringirse a servicios específicos.",
+      "remediation": "config firewall policy\n  edit <policy_id>\n    set service \"<specific_services>\"\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-3.3",
+      "id": "CIS-FGT-3.3",
       "title": "3.3 Ensure firewall policy denying all traffic to/from Tor, malicious server, or scanner IP addresses using ISDB",
-      "description": "Verifica la existencia de políticas de descarte temprano (Action: Deny) vinculadas a bases de datos de amenazas conocidas (ISDB como Tor, Malicious Servers o escáners).",
       "severity": "HIGH",
-      "scope": "VDOM",
-      "target_endpoint": "firewall/policy",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "policyid",
-        "filter": {
-          "all_of": [
-            { "field": "action", "operator": "not_equals", "value": "accept" },
-            { "field": "status", "operator": "equals", "value": "enable" }
-          ]
-        },
-        "require_non_empty": true,
-        "checks": [
-          {
-            "any_of": [
-              {
-                "all_of": [
-                  { "field": "internet-service", "operator": "equals", "expected": "enable" },
-                  {
-                    "field": "internet-service-name",
-                    "operator": "contains_token",
-                    "expected": "Tor-Exit.Node",
-                    "description": "Bloqueo de tráfico hacia nodos Tor / servidores maliciosos vía ISDB destino."
-                  }
-                ]
-              },
-              {
-                "all_of": [
-                  { "field": "internet-service-src", "operator": "equals", "expected": "enable" },
-                  {
-                    "field": "internet-service-src-name",
-                    "operator": "contains_token",
-                    "expected": "Tor-Exit.Node",
-                    "description": "Bloqueo de tráfico desde nodos Tor / servidores maliciosos vía ISDB origen."
-                  }
-                ]
-              },
-              {
-                "all_of": [
-                  { "field": "internet-service", "operator": "equals", "expected": "enable" },
-                  {
-                    "field": "internet-service-name",
-                    "operator": "contains_token",
-                    "expected": "Malicious-Malicious.Server",
-                    "description": "Bloqueo de tráfico hacia servidores maliciosos vía ISDB destino."
-                  }
-                ]
-              },
-              {
-                "all_of": [
-                  { "field": "internet-service-src", "operator": "equals", "expected": "enable" },
-                  {
-                    "field": "internet-service-src-name",
-                    "operator": "contains_token",
-                    "expected": "Malicious-Malicious.Server",
-                    "description": "Bloqueo de tráfico desde servidores maliciosos vía ISDB origen."
-                  }
-                ]
-              }
-            ]
-          }
-        ]
-      },
-      "remediation": "Cree una regla inicial de denegación con origen o destino los objetos ISDB 'Tor-Exit.Node', 'Tor-Relay.Node' y 'Malicious-Malicious.Server'.",
-      "rationale": "Bloquea amenazas conocidas antes de procesar reglas de inspección profunda de paquetes, ahorrando cómputo en el firewall.",
       "category": "Policy and Objects",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "firewall/policy",
+      "fields": ["policyid", "name", "action", "internet-service", "internet-service-name", "internet-service-src", "internet-service-src-name"],
+      "where": {
+        "action !=": "accept",
+        "status": "enable"
+      },
+      "mode": "must_contain",
+      "expected": ["Tor-Exit.Node", "Malicious-Malicious.Server"],
+      "requirement": "Debe existir al menos una política de denegación activa que bloquee objetos ISDB de amenazas conocidas (Tor-Exit.Node o Malicious-Malicious.Server) en origen o destino.",
+      "remediation": "Cree una regla inicial de denegación con origen o destino los objetos ISDB 'Tor-Exit.Node', 'Tor-Relay.Node' y 'Malicious-Malicious.Server'."
     },
     {
-      "rule_id": "CIS-FGT-3.4",
+      "id": "CIS-FGT-3.4",
       "title": "3.4 Ensure logging is enabled on all firewall policies",
-      "description": "Verifica que el registro de tráfico (logtraffic) esté habilitado en todas las políticas activas del firewall.",
       "severity": "MEDIUM",
-      "scope": "VDOM",
-      "target_endpoint": "firewall/policy",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "policyid",
-        "filter": {
-          "field": "status",
-          "operator": "equals",
-          "value": "enable"
-        },
-        "checks": [
-          {
-            "field": "logtraffic",
-            "operator": "in_list",
-            "expected": ["all", "utm"]
-          }
-        ]
-      },
-      "remediation": "config firewall policy\n  edit <policy_id>\n    set logtraffic all\n  next\nend",
-      "rationale": "La ausencia de registros de tráfico genera puntos ciegos durante la respuesta a incidentes y dificulta las auditorías de cumplimiento.",
       "category": "Policy and Objects",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "firewall/policy",
+      "fields": ["policyid", "name", "logtraffic"],
+      "where": {
+        "status": "enable"
+      },
+      "mode": "must_contain",
+      "expected": ["all", "utm"],
+      "requirement": "Todas las políticas activas deben tener 'logtraffic' configurado en 'all' o 'utm'.",
+      "remediation": "config firewall policy\n  edit <policy_id>\n    set logtraffic all\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-3.5",
+      "id": "CIS-FGT-3.5",
       "title": "3.5 Ensure firewall policies do not use 'ALL' as Source/Destination",
-      "description": "Verifica que las políticas de aceptación activas no utilicen simultáneamente 'all' en origen y destino.",
       "severity": "HIGH",
-      "scope": "VDOM",
-      "target_endpoint": "firewall/policy",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "policyid",
-        "filter": {
-          "all_of": [
-            { "field": "action", "operator": "equals", "value": "accept" },
-            { "field": "status", "operator": "equals", "value": "enable" }
-          ]
-        },
-        "checks": [
-          {
-            "operator": "not_both_contain",
-            "expected": {
-              "field_a": "srcaddr",
-              "field_b": "dstaddr",
-              "target_value": "all"
-            },
-            "description": "La política no debe permitir origen 'all' hacia destino 'all'."
-          }
-        ]
-      },
-      "remediation": "config firewall policy\n  edit <policy_id>\n    set srcaddr \"<specific_source>\"\n    set dstaddr \"<specific_destination>\"\n  next\nend",
-      "rationale": "Aplicar el principio de mínimo privilegio sobre orígenes y destinos limita el alcance de movimiento lateral y exposición de red.",
       "category": "Policy and Objects",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "firewall/policy",
+      "fields": ["policyid", "name", "srcaddr", "dstaddr"],
+      "where": {
+        "action": "accept",
+        "status": "enable"
+      },
+      "requirement": "Ninguna política activa de aceptación debe tener simultáneamente 'all' en 'srcaddr' y 'all' en 'dstaddr'.",
+      "remediation": "config firewall policy\n  edit <policy_id>\n    set srcaddr \"<specific_source>\"\n    set dstaddr \"<specific_destination>\"\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.1.1",
+      "id": "CIS-FGT-4.1.1",
       "title": "4.1.1 Detect Botnet connections",
-      "description": "Verifica que los sensores de prevención de intrusiones (IPS) bloqueen activamente las conexiones hacia dominios e IPs de botnets.",
       "severity": "HIGH",
-      "scope": "VDOM",
-      "target_endpoint": "ips/sensor",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "require_non_empty": true,
-        "filter": {
-          "field": "name",
-          "operator": "not_in",
-          "expected": ["sniffer-profile", "wifi-default", "all_default_pass"]
-        },
-        "checks": [
-          {
-            "field": "scan-botnet-connections",
-            "operator": "equals",
-            "expected": "block"
-          }
-        ]
-      },
-      "remediation": "config ips sensor\n  edit \"<sensor_name>\"\n    set scan-botnet-connections block\n  next\nend",
-      "rationale": "Imposibilita que hosts comprometidos establezcan comunicación de comando y control (C2) con infraestructura maliciosa externa.",
       "category": "Security Profiles - IPS",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "ips/sensor",
+      "fields": ["name", "scan-botnet-connections"],
+      "where": {
+        "name !=": ["sniffer-profile", "wifi-default", "all_default_pass"]
+      },
+      "mode": "must_equal",
+      "expected": "block",
+      "requirement": "Los sensores IPS deben tener 'scan-botnet-connections' configurado en 'block'.",
+      "remediation": "config ips sensor\n  edit \"<sensor_name>\"\n    set scan-botnet-connections block\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.1.2",
+      "id": "CIS-FGT-4.1.2",
       "title": "4.1.2 Apply IPS Security Profile to Policies",
-      "description": "Verifica que todas las políticas que aceptan tráfico tengan un sensor IPS asignado.",
       "severity": "HIGH",
-      "scope": "VDOM",
-      "target_endpoint": "firewall/policy",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "policyid",
-        "filter": {
-          "all_of": [
-            { "field": "action", "operator": "equals", "value": "accept" },
-            { "field": "status", "operator": "equals", "value": "enable" }
-          ]
-        },
-        "checks": [
-          {
-            "field": "ips-sensor",
-            "operator": "not_empty"
-          }
-        ]
-      },
-      "remediation": "config firewall policy\n  edit <policy_id>\n    set utm-status enable\n    set ips-sensor \"<ips_sensor_name>\"\n  next\nend",
-      "rationale": "Inspecciona el tráfico de red en busca de ataques de denegación de servicio, anomalías de protocolo y explotación de vulnerabilidades.",
       "category": "Security Profiles - IPS",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "firewall/policy",
+      "fields": ["policyid", "name", "ips-sensor"],
+      "where": {
+        "action": "accept",
+        "status": "enable"
+      },
+      "mode": "must_be_configured",
+      "requirement": "Todas las políticas activas de aceptación deben tener un perfil 'ips-sensor' asignado.",
+      "remediation": "config firewall policy\n  edit <policy_id>\n    set utm-status enable\n    set ips-sensor \"<ips_sensor_name>\"\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.2.1",
+      "id": "CIS-FGT-4.2.1",
       "title": "4.2.1 Ensure Antivirus Definition Push Updates are Configured",
-      "description": "Verifica que la descarga automática y programada de firmas de antivirus esté habilitada.",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/autoupdate/schedule",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          { "field": "status", "operator": "equals", "expected": "enable" },
-          { "field": "frequency", "operator": "equals", "expected": "automatic" }
-        ]
-      },
-      "remediation": "config system autoupdate schedule\n  set status enable\n  set frequency automatic\nend",
-      "rationale": "Asegura que las firmas antivirales se actualicen tan pronto Fortinet publique defensas contra nuevas variantes de malware.",
       "category": "Security Profiles - Antivirus",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/autoupdate/schedule",
+      "fields": ["status", "frequency"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "La actualización automática de firmas debe tener 'status' en 'enable' y 'frequency' en 'automatic'.",
+      "remediation": "config system autoupdate schedule\n  set status enable\n  set frequency automatic\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.2.2",
+      "id": "CIS-FGT-4.2.2",
       "title": "4.2.2 Apply Antivirus Security Profile to Policies",
-      "description": "Verifica que todas las políticas de firewall activas apliquen un perfil de protección antivirus al tráfico permitido.",
       "severity": "HIGH",
-      "scope": "VDOM",
-      "target_endpoint": "firewall/policy",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "policyid",
-        "filter": {
-          "all_of": [
-            { "field": "action", "operator": "equals", "value": "accept" },
-            { "field": "status", "operator": "equals", "value": "enable" }
-          ]
-        },
-        "checks": [
-          {
-            "field": "av-profile",
-            "operator": "not_empty"
-          }
-        ]
-      },
-      "remediation": "config firewall policy\n  edit <policy_id>\n    set utm-status enable\n    set av-profile \"<antivirus_profile_name>\"\n  next\nend",
-      "rationale": "Evita el ingreso y la propagación de troyanos, gusanos y ransomware en transferencias de archivos de usuarios.",
       "category": "Security Profiles - Antivirus",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "firewall/policy",
+      "fields": ["policyid", "name", "av-profile"],
+      "where": {
+        "action": "accept",
+        "status": "enable"
+      },
+      "mode": "must_be_configured",
+      "requirement": "Todas las políticas activas de aceptación deben tener un perfil 'av-profile' asignado.",
+      "remediation": "config firewall policy\n  edit <policy_id>\n    set utm-status enable\n    set av-profile \"<antivirus_profile_name>\"\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.2.3",
+      "id": "CIS-FGT-4.2.3",
       "title": "4.2.3 Enable Outbreak Prevention Database",
-      "description": "Verifica que los perfiles antivirus utilicen la base de datos de FortiGuard Outbreak Prevention.",
       "severity": "MEDIUM",
-      "scope": "VDOM",
-      "target_endpoint": "antivirus/profile",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "filter": {
-          "field": "name",
-          "operator": "not_in",
-          "expected": ["sniffer-profile", "wifi-default"]
-        },
-        "checks": [
-          {
-            "field": "http-outbreak-prevention",
-            "operator": "in_list",
-            "expected": ["block", "enable"]
-          },
-          {
-            "field": "ftp-outbreak-prevention",
-            "operator": "in_list",
-            "expected": ["block", "enable"]
-          },
-          {
-            "field": "smtp-outbreak-prevention",
-            "operator": "in_list",
-            "expected": ["block", "enable"]
-          },
-          {
-            "field": "outbreak-prevention-archive-scan",
-            "operator": "equals",
-            "expected": "enable"
-          }
-        ]
-      },
-      "remediation": "config antivirus profile\n  edit \"<profile_name>\"\n    set outbreak-prevention-archive-scan enable\n    config http\n      set outbreak-prevention block\n    end\n    config ftp\n      set outbreak-prevention block\n    end\n    config smtp\n      set outbreak-prevention block\n    end\n  next\nend",
-      "rationale": "Proporciona una capa adicional de protección mediante firmas hash de malware en tiempo real antes de que se distribuyan los paquetes antivirus tradicionales.",
       "category": "Security Profiles - Antivirus",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "antivirus/profile",
+      "fields": ["name", "outbreak-prevention-archive-scan", "http", "ftp", "smtp"],
+      "where": {
+        "name !=": ["sniffer-profile", "wifi-default"]
+      },
+      "mode": "must_contain",
+      "expected": ["block", "enable"],
+      "requirement": "Los perfiles antivirus deben tener 'outbreak-prevention-archive-scan' en 'enable' y 'outbreak-prevention' en 'block' para http, ftp y smtp.",
+      "remediation": "config antivirus profile\n  edit \"<profile_name>\"\n    set outbreak-prevention-archive-scan enable\n    config http\n      set outbreak-prevention block\n    end\n    config ftp\n      set outbreak-prevention block\n    end\n    config smtp\n      set outbreak-prevention block\n    end\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.2.4",
+      "id": "CIS-FGT-4.2.4",
       "title": "4.2.4 Enable AI / heuristic based malware detection",
-      "description": "Verifica que el motor antivirus emplee detección heurística y aprendizaje automático para detectar binarios maliciosos desconocidos.",
       "severity": "MEDIUM",
-      "scope": "VDOM",
-      "target_endpoint": "antivirus/settings",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "machine-learning-detection",
-            "operator": "equals",
-            "expected": "enable"
-          }
-        ]
-      },
-      "remediation": "config antivirus settings\n  set machine-learning-detection enable\nend",
-      "rationale": "Aumenta la tasa de intercepción contra exploits de día cero y amenazas polimórficas.",
       "category": "Security Profiles - Antivirus",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "antivirus/settings",
+      "fields": ["machine-learning-detection"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "El parámetro 'machine-learning-detection' debe estar configurado en 'enable'.",
+      "remediation": "config antivirus settings\n  set machine-learning-detection enable\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.2.5",
+      "id": "CIS-FGT-4.2.5",
       "title": "4.2.5 Enable grayware detection on antivirus",
-      "description": "Verifica que la detección de grayware (software potencialmente no deseado) esté habilitada.",
       "severity": "MEDIUM",
-      "scope": "VDOM",
-      "target_endpoint": "antivirus/settings",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "grayware",
-            "operator": "equals",
-            "expected": "enable"
-          }
-        ]
-      },
-      "remediation": "config antivirus settings\n  set grayware enable\nend",
-      "rationale": "Previene la instalación de adware, spyware y herramientas de administración remota no autorizadas.",
       "category": "Security Profiles - Antivirus",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "antivirus/settings",
+      "fields": ["grayware"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "El parámetro 'grayware' debe estar configurado en 'enable'.",
+      "remediation": "config antivirus settings\n  set grayware enable\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.3.1",
+      "id": "CIS-FGT-4.3.1",
       "title": "4.3.1 Enable Botnet C&C Domain Blocking DNS Filter",
-      "description": "Verifica que los perfiles de filtrado DNS bloqueen resoluciones hacia dominios maliciosos de comando y control (C&C).",
       "severity": "HIGH",
-      "scope": "VDOM",
-      "target_endpoint": "dnsfilter/profile",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "require_non_empty": true,
-        "checks": [
-          {
-            "field": "block-botnet",
-            "operator": "equals",
-            "expected": "enable"
-          }
-        ]
-      },
-      "remediation": "config dnsfilter profile\n  edit \"<profile_name>\"\n    set block-botnet enable\n  next\nend",
-      "rationale": "Neutraliza la comunicación de malware en la fase más temprana de resolución de nombres, antes de que se inicie la sesión TCP o TLS.",
       "category": "Security Profiles - DNS Filter",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "dnsfilter/profile",
+      "fields": ["name", "block-botnet"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "Los perfiles de filtrado DNS deben tener 'block-botnet' configurado en 'enable'.",
+      "remediation": "config dnsfilter profile\n  edit \"<profile_name>\"\n    set block-botnet enable\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.3.2",
+      "id": "CIS-FGT-4.3.2",
       "title": "4.3.2 Ensure DNS Filter logs all DNS queries and responses",
-      "description": "Verifica que los perfiles de filtrado DNS registren todas las consultas procesadas para visibilidad de red.",
       "severity": "MEDIUM",
-      "scope": "VDOM",
-      "target_endpoint": "dnsfilter/profile",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "require_non_empty": true,
-        "checks": [
-          {
-            "field": "log-all-domain",
-            "operator": "equals",
-            "expected": "enable"
-          }
-        ]
-      },
-      "remediation": "config dnsfilter profile\n  edit \"<profile_name>\"\n    set log-all-domain enable\n  next\nend",
-      "rationale": "Facilita la detección de técnicas de exfiltración basadas en DNS tunneling y algoritmos de generación de dominio (DGA).",
       "category": "Security Profiles - DNS Filter",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "dnsfilter/profile",
+      "fields": ["name", "log-all-domain"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "Los perfiles de filtrado DNS deben tener 'log-all-domain' configurado en 'enable'.",
+      "remediation": "config dnsfilter profile\n  edit \"<profile_name>\"\n    set log-all-domain enable\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.3.3",
+      "id": "CIS-FGT-4.3.3",
       "title": "4.3.3 Apply DNS Filter Security Profile to Policies",
-      "description": "Verifica que las políticas de salida a Internet incorporen un perfil de filtrado DNS.",
       "severity": "MEDIUM",
-      "scope": "VDOM",
-      "target_endpoint": "firewall/policy",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "policyid",
-        "filter": {
-          "all_of": [
-            { "field": "action", "operator": "equals", "value": "accept" },
-            { "field": "status", "operator": "equals", "value": "enable" }
-          ]
-        },
-        "checks": [
-          {
-            "field": "dnsfilter-profile",
-            "operator": "not_empty"
-          }
-        ]
-      },
-      "remediation": "config firewall policy\n  edit <policy_id>\n    set utm-status enable\n    set dnsfilter-profile \"<dnsfilter_profile_name>\"\n  next\nend",
-      "rationale": "Garantiza que ningún host interno resuelva consultas hacia dominios maliciosos sin inspección del firewall.",
       "category": "Security Profiles - DNS Filter",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "firewall/policy",
+      "fields": ["policyid", "name", "dnsfilter-profile"],
+      "where": {
+        "action": "accept",
+        "status": "enable"
+      },
+      "mode": "must_be_configured",
+      "requirement": "Todas las políticas activas de aceptación deben tener un perfil 'dnsfilter-profile' asignado.",
+      "remediation": "config firewall policy\n  edit <policy_id>\n    set utm-status enable\n    set dnsfilter-profile \"<dnsfilter_profile_name>\"\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.4.1",
+      "id": "CIS-FGT-4.4.1",
       "title": "4.4.1 Block high risk categories on Application Control",
-      "description": "Verifica que los perfiles de Application Control contengan reglas con acción 'block' sobre categorías de alto riesgo como P2P o Proxies.",
       "severity": "HIGH",
-      "scope": "VDOM",
-      "target_endpoint": "application/list",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "require_non_empty": true,
-        "checks": [
-          {
-            "field": "entries",
-            "operator": "contains_object",
-            "expected": { "category": 2, "action": "block" },
-            "description": "El perfil debe bloquear explícitamente la categoría 2 (P2P)."
-          },
-          {
-            "field": "entries",
-            "operator": "contains_object",
-            "expected": { "category": 6, "action": "block" },
-            "description": "El perfil debe bloquear explícitamente la categoría 6 (Proxy)."
-          }
-        ]
-      },
-      "remediation": "config application list\n  edit \"<profile_name>\"\n    config entries\n      edit 1\n        set category 2 6\n        set action block\n      next\n    end\n  next\nend",
-      "rationale": "Las redes de intercambio Peer-to-Peer (P2P) y los servicios de proxy de evasión transportan malware y eluden las auditorías corporativas.",
       "category": "Security Profiles - Application Control",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "application/list",
+      "fields": ["name", "entries"],
+      "requirement": "Cada perfil de Application Control debe incluir entradas con 'action: block' para las categorías 2 (P2P) y 6 (Proxy).",
+      "remediation": "config application list\n  edit \"<profile_name>\"\n    config entries\n      edit 1\n        set category 2 6\n        set action block\n      next\n    end\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.4.2",
+      "id": "CIS-FGT-4.4.2",
       "title": "4.4.2 Block applications running on non-default ports",
-      "description": "Verifica que Application Control fuerce la ejecución de aplicaciones exclusivamente en sus puertos estándares declarados.",
       "severity": "MEDIUM",
-      "scope": "VDOM",
-      "target_endpoint": "application/list",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "require_non_empty": true,
-        "filter": {
-          "field": "name",
-          "operator": "not_in",
-          "expected": ["sniffer-profile", "wifi-default", "default"]
-        },
-        "checks": [
-          {
-            "field": "enforce-default-app-port",
-            "operator": "equals",
-            "expected": "enable"
-          }
-        ]
-      },
-      "remediation": "config application list\n  edit \"<profile_name>\"\n    set enforce-default-app-port enable\n  next\nend",
-      "rationale": "Evita que protocolos comunes se utilicen sobre puertos no convencionales para evadir los controles de seguridad perimetrales.",
       "category": "Security Profiles - Application Control",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "application/list",
+      "fields": ["name", "enforce-default-app-port"],
+      "where": {
+        "name !=": ["sniffer-profile", "wifi-default", "default"]
+      },
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "Los perfiles de Application Control deben tener 'enforce-default-app-port' configurado en 'enable'.",
+      "remediation": "config application list\n  edit \"<profile_name>\"\n    set enforce-default-app-port enable\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.4.3",
+      "id": "CIS-FGT-4.4.3",
       "title": "4.4.3 Ensure all Application Control related traffic is logged",
-      "description": "Verifica que se registren las aplicaciones desconocidas (unknown-application-log) en los perfiles de Application Control.",
       "severity": "MEDIUM",
-      "scope": "VDOM",
-      "target_endpoint": "application/list",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "require_non_empty": true,
-        "checks": [
-          {
-            "field": "unknown-application-log",
-            "operator": "equals",
-            "expected": "enable"
-          }
-        ]
-      },
-      "remediation": "config application list\n  edit \"<profile_name>\"\n    set unknown-application-log enable\n  next\nend",
-      "rationale": "Permite registrar anomalías de red causadas por tráfico no categorizado ni reconocido por las firmas estándar.",
       "category": "Security Profiles - Application Control",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "application/list",
+      "fields": ["name", "unknown-application-log"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "Los perfiles de Application Control deben tener 'unknown-application-log' configurado en 'enable'.",
+      "remediation": "config application list\n  edit \"<profile_name>\"\n    set unknown-application-log enable\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.4.4",
+      "id": "CIS-FGT-4.4.4",
       "title": "4.4.4 Apply Application Control Security Profile to Policies",
-      "description": "Verifica que todas las políticas de firewall activas apliquen un perfil de Application Control al tráfico permitido.",
       "severity": "MEDIUM",
-      "scope": "VDOM",
-      "target_endpoint": "firewall/policy",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "policyid",
-        "filter": {
-          "all_of": [
-            { "field": "action", "operator": "equals", "value": "accept" },
-            { "field": "status", "operator": "equals", "value": "enable" }
-          ]
-        },
-        "checks": [
-          {
-            "field": "application-list",
-            "operator": "not_empty"
-          }
-        ]
-      },
-      "remediation": "config firewall policy\n  edit <policy_id>\n    set utm-status enable\n    set application-list \"<app_control_profile>\"\n  next\nend",
-      "rationale": "Brinda visibilidad y control sobre aplicaciones de capa 7 independientemente del puerto TCP/UDP empleado.",
       "category": "Security Profiles - Application Control",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "firewall/policy",
+      "fields": ["policyid", "name", "application-list"],
+      "where": {
+        "action": "accept",
+        "status": "enable"
+      },
+      "mode": "must_be_configured",
+      "requirement": "Todas las políticas activas de aceptación deben tener un perfil 'application-list' asignado.",
+      "remediation": "config firewall policy\n  edit <policy_id>\n    set utm-status enable\n    set application-list \"<app_control_profile>\"\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.5.1",
+      "id": "CIS-FGT-4.5.1",
       "title": "4.5.1 Enable Web Filter Botnet C&C Domain Blocking",
-      "description": "Verifica que los perfiles de Web Filter bloqueen peticiones HTTP/HTTPS hacia dominios de Botnet C&C.",
       "severity": "HIGH",
-      "scope": "VDOM",
-      "target_endpoint": "webfilter/profile",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "require_non_empty": true,
-        "checks": [
-          {
-            "field": "web-botnet-traffic-block",
-            "operator": "equals",
-            "expected": "enable"
-          }
-        ]
-      },
-      "remediation": "config webfilter profile\n  edit \"<profile_name>\"\n    set web-botnet-traffic-block enable\n  next\nend",
-      "rationale": "Impide que hosts internos establezcan conexiones web hacia infraestructura de comando y control.",
       "category": "Security Profiles - Web Filter",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "webfilter/profile",
+      "fields": ["name", "web-botnet-traffic-block"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "Los perfiles de Web Filter deben tener 'web-botnet-traffic-block' configurado en 'enable'.",
+      "remediation": "config webfilter profile\n  edit \"<profile_name>\"\n    set web-botnet-traffic-block enable\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.5.2",
+      "id": "CIS-FGT-4.5.2",
       "title": "4.5.2 Apply Web Filter Security Profile to Policies",
-      "description": "Verifica que las políticas de aceptación activas apliquen un perfil de filtrado web.",
       "severity": "MEDIUM",
-      "scope": "VDOM",
-      "target_endpoint": "firewall/policy",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "policyid",
-        "filter": {
-          "all_of": [
-            { "field": "action", "operator": "equals", "value": "accept" },
-            { "field": "status", "operator": "equals", "value": "enable" }
-          ]
-        },
-        "checks": [
-          {
-            "field": "webfilter-profile",
-            "operator": "not_empty"
-          }
-        ]
-      },
-      "remediation": "config firewall policy\n  edit <policy_id>\n    set utm-status enable\n    set webfilter-profile \"<webfilter_profile_name>\"\n  next\nend",
-      "rationale": "Bloquea navegación hacia sitios de phishing, malware y categorías no autorizadas.",
       "category": "Security Profiles - Web Filter",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "firewall/policy",
+      "fields": ["policyid", "name", "webfilter-profile"],
+      "where": {
+        "action": "accept",
+        "status": "enable"
+      },
+      "mode": "must_be_configured",
+      "requirement": "Todas las políticas activas de aceptación deben tener un perfil 'webfilter-profile' asignado.",
+      "remediation": "config firewall policy\n  edit <policy_id>\n    set utm-status enable\n    set webfilter-profile \"<webfilter_profile_name>\"\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-4.6.1",
+      "id": "CIS-FGT-4.6.1",
       "title": "4.6.1 Enable SSL/SSH Inspection on Policies",
-      "description": "Verifica que las políticas de aceptación activas apliquen un perfil de inspección SSL/SSH.",
       "severity": "MEDIUM",
-      "scope": "VDOM",
-      "target_endpoint": "firewall/policy",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "policyid",
-        "filter": {
-          "all_of": [
-            { "field": "action", "operator": "equals", "value": "accept" },
-            { "field": "status", "operator": "equals", "value": "enable" }
-          ]
-        },
-        "checks": [
-          {
-            "field": "ssl-ssh-profile",
-            "operator": "not_empty"
-          }
-        ]
-      },
-      "remediation": "config firewall policy\n  edit <policy_id>\n    set ssl-ssh-profile \"certificate-inspection\"\n  next\nend",
-      "rationale": "Permite inspeccionar SNI/certificados o tráfico cifrado TLS para detectar amenazas ocultas en sesiones HTTPS.",
       "category": "Security Profiles - SSL Inspection",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "firewall/policy",
+      "fields": ["policyid", "name", "ssl-ssh-profile"],
+      "where": {
+        "action": "accept",
+        "status": "enable"
+      },
+      "mode": "must_be_configured",
+      "requirement": "Todas las políticas activas de aceptación deben tener un perfil 'ssl-ssh-profile' asignado.",
+      "remediation": "config firewall policy\n  edit <policy_id>\n    set ssl-ssh-profile \"certificate-inspection\"\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-5.1.1",
+      "id": "CIS-FGT-5.1.1",
       "title": "5.1.1 Enable Compromised Host Quarantine",
-      "description": "Verifica que el flujo de automatización (stitch) para cuarentena de equipos comprometidos esté activo en el Security Fabric.",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/automation-stitch",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "filter": {
-          "field": "name",
-          "operator": "in_list",
-          "expected": ["Compromised Host Quarantine", "Quarantine Compromised Host"]
-        },
-        "require_non_empty": true,
-        "checks": [
-          {
-            "field": "status",
-            "operator": "equals",
-            "expected": "enable"
-          }
-        ]
-      },
-      "remediation": "config system automation-stitch\n  edit \"Compromised Host Quarantine\"\n    set status enable\n  next\nend",
-      "rationale": "Aísla automáticamente dispositivos de la red interna cuando FortiAnalyzer o el EDR detectan un compromiso de severidad alta.",
       "category": "Security Fabric",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/automation-stitch",
+      "fields": ["name", "status"],
+      "where": {
+        "name": ["Compromised Host Quarantine", "Quarantine Compromised Host"]
+      },
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "El automation-stitch 'Compromised Host Quarantine' debe existir y tener 'status' en 'enable'.",
+      "remediation": "config system automation-stitch\n  edit \"Compromised Host Quarantine\"\n    set status enable\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-5.2.1.1",
+      "id": "CIS-FGT-5.2.1.1",
       "title": "5.2.1.1 Ensure Security Fabric is Configured",
-      "description": "Verifica que el Security Fabric (CSF) esté configurado con un nombre de grupo válido.",
       "severity": "LOW",
-      "scope": "GLOBAL",
-      "target_endpoint": "system/csf",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          { "field": "status", "operator": "equals", "expected": "enable" },
-          { "field": "group-name", "operator": "not_empty" }
-        ]
-      },
-      "remediation": "config system csf\n  set status enable\n  set group-name \"<fabric_group_name>\"\nend",
-      "rationale": "Unifica la telemetría, el control de acceso y el análisis de amenazas a lo largo de todos los appliances Fortinet de la organización.",
       "category": "Security Fabric",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "system/csf",
+      "fields": ["status", "group-name"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "El Security Fabric ('system/csf') debe tener 'status' en 'enable' y un 'group-name' configurado.",
+      "remediation": "config system csf\n  set status enable\n  set group-name \"<fabric_group_name>\"\nend"
     },
     {
-      "rule_id": "CIS-FGT-6.1.1",
+      "id": "CIS-FGT-6.1.1",
       "title": "6.1.1 Apply a Trusted Signed Certificate for VPN Portal",
-      "description": "Verifica que el portal SSL VPN (si está habilitado) utilice un certificado digital firmado por una Autoridad Certificadora (CA) válida en lugar del certificado de fábrica.",
       "severity": "HIGH",
-      "scope": "VDOM",
-      "target_endpoint": "vpn/ssl/settings",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "any_of": [
-              {
-                "field": "status",
-                "operator": "equals",
-                "expected": "disable",
-                "description": "Servicio SSL VPN deshabilitado."
-              },
-              {
-                "field": "servercert",
-                "operator": "not_in",
-                "forbidden": ["Fortinet_Factory", "self-sign", "", null],
-                "description": "El certificado del portal SSL VPN debe estar firmado por una CA confiable."
-              }
-            ]
-          }
-        ]
-      },
-      "remediation": "config vpn ssl settings\n  set servercert \"<trusted_ca_certificate>\"\nend",
-      "rationale": "Certificados autofirmados o por defecto pueden ser suplantados, exponiendo a usuarios remotos a ataques Man-in-the-Middle al conectar a la VPN.",
       "category": "VPN - SSL VPN",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "max_version": "7.6.2",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "max_version": "7.6.2",
+      "entity": "vpn/ssl/settings",
+      "fields": ["status", "servercert"],
+      "mode": "must_not_contain",
+      "forbidden": ["Fortinet_Factory", "self-sign"],
+      "requirement": "Si el portal SSL VPN está habilitado ('status: enable'), 'servercert' debe ser un certificado firmado por CA confiable (distinto de Fortinet_Factory o self-sign). Si 'status' es 'disable', cumple.",
+      "remediation": "config vpn ssl settings\n  set servercert \"<trusted_ca_certificate>\"\nend"
     },
     {
-      "rule_id": "CIS-FGT-6.1.2",
+      "id": "CIS-FGT-6.1.2",
       "title": "6.1.2 Enable Limited TLS Versions for SSL VPN",
-      "description": "Verifica que las conexiones SSL VPN (cuando el servicio está habilitado) utilicen exclusivamente TLS 1.2 o TLS 1.3 con algoritmos de cifrado de alta seguridad.",
       "severity": "HIGH",
-      "scope": "VDOM",
-      "target_endpoint": "vpn/ssl/settings",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "any_of": [
-              {
-                "field": "status",
-                "operator": "equals",
-                "expected": "disable",
-                "description": "Servicio SSL VPN deshabilitado."
-              },
-              {
-                "field": "ssl-min-proto-ver",
-                "operator": "in_list",
-                "expected": ["tls1-2", "tls1-3"],
-                "description": "La versión mínima TLS del SSL VPN debe ser TLS 1.2 o superior."
-              }
-            ]
-          },
-          {
-            "any_of": [
-              {
-                "field": "status",
-                "operator": "equals",
-                "expected": "disable",
-                "description": "Servicio SSL VPN deshabilitado."
-              },
-              {
-                "field": "algorithm",
-                "operator": "equals",
-                "expected": "high",
-                "description": "El algoritmo criptográfico del SSL VPN debe estar en 'high'."
-              }
-            ]
-          }
-        ]
-      },
-      "remediation": "config vpn ssl settings\n  set ssl-max-proto-ver tls1-3\n  set ssl-min-proto-ver tls1-2\n  set algorithm high\nend",
-      "rationale": "Bloquea protocolos TLS vulnerables que permitirían a espías de red interceptar o degradar la seguridad de túneles corporativos.",
       "category": "VPN - SSL VPN",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "max_version": "7.6.2",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "max_version": "7.6.2",
+      "entity": "vpn/ssl/settings",
+      "fields": ["status", "ssl-min-proto-ver", "algorithm"],
+      "mode": "must_contain",
+      "expected": ["tls1-2", "tls1-3", "high"],
+      "requirement": "Si SSL VPN está habilitado, 'ssl-min-proto-ver' debe ser 'tls1-2' o 'tls1-3' y 'algorithm' debe ser 'high'. Si 'status' es 'disable', cumple.",
+      "remediation": "config vpn ssl settings\n  set ssl-max-proto-ver tls1-3\n  set ssl-min-proto-ver tls1-2\n  set algorithm high\nend"
     },
     {
-      "rule_id": "CIS-FGT-6.2.1",
+      "id": "CIS-FGT-6.2.1",
       "title": "6.2.1 Ensure IPsec VPN Phase 1 uses strong encryption and hash algorithms",
-      "description": "Verifica que los túneles IPsec Fase 1 no utilicen cifrados ni algoritmos hash débiles (DES, 3DES, MD5, SHA1).",
       "severity": "HIGH",
-      "scope": "VDOM",
-      "target_endpoint": "vpn/ipsec/phase1-interface",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "checks": [
-          {
-            "field": "proposal",
-            "operator": "disjoint_tokens",
-            "forbidden": ["des", "3des", "md5", "sha1"],
-            "description": "La propuesta criptográfica de Fase 1 no debe incluir algoritmos obsoletos."
-          }
-        ]
-      },
-      "remediation": "config vpn ipsec phase1-interface\n  edit \"<tunnel_name>\"\n    set proposal aes256-sha256 aes256gcm-prfsha384\n  next\nend",
-      "rationale": "Los algoritmos DES, 3DES, MD5 y SHA1 son vulnerables a ataques de colisión y fuerza bruta.",
       "category": "VPN - IPsec VPN",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "vpn/ipsec/phase1-interface",
+      "fields": ["name", "proposal"],
+      "mode": "must_not_contain",
+      "forbidden": ["des", "3des", "md5", "sha1"],
+      "requirement": "La propuesta criptográfica ('proposal') de cada túnel IPsec Fase 1 no debe incluir algoritmos débiles (des, 3des, md5, sha1).",
+      "remediation": "config vpn ipsec phase1-interface\n  edit \"<tunnel_name>\"\n    set proposal aes256-sha256 aes256gcm-prfsha384\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-6.2.2",
+      "id": "CIS-FGT-6.2.2",
       "title": "6.2.2 Ensure IPsec VPN uses strong Diffie-Hellman groups",
-      "description": "Verifica que los túneles IPsec Fase 1 excluyan grupos Diffie-Hellman débiles (1, 2 y 5).",
       "severity": "HIGH",
-      "scope": "VDOM",
-      "target_endpoint": "vpn/ipsec/phase1-interface",
-      "condition": {
-        "type": "collection",
-        "target_path": "results",
-        "identifier_field": "name",
-        "checks": [
-          {
-            "field": "dhgrp",
-            "operator": "disjoint_tokens",
-            "forbidden": ["1", "2", "5"],
-            "description": "El intercambio de claves Diffie-Hellman debe utilizar grupos >= 14."
-          }
-        ]
-      },
-      "remediation": "config vpn ipsec phase1-interface\n  edit \"<tunnel_name>\"\n    set dhgrp 14 19 20\n  next\nend",
-      "rationale": "Los grupos DH menores a 2048 bits (grupo 14) son susceptibles a ataques de logaritmo discreto como Logjam.",
       "category": "VPN - IPsec VPN",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "vpn/ipsec/phase1-interface",
+      "fields": ["name", "dhgrp"],
+      "mode": "must_not_contain",
+      "forbidden": ["1", "2", "5"],
+      "requirement": "Los grupos Diffie-Hellman ('dhgrp') en IPsec Fase 1 deben ser >= 14 y excluir los grupos débiles 1, 2 y 5.",
+      "remediation": "config vpn ipsec phase1-interface\n  edit \"<tunnel_name>\"\n    set dhgrp 14 19 20\n  next\nend"
     },
     {
-      "rule_id": "CIS-FGT-7.1",
+      "id": "CIS-FGT-7.1",
       "title": "7.1 Configuring the maximum login attempts and lockout period",
-      "description": "Verifica que el umbral de bloqueo de autenticación de usuarios locales sea de máximo 5 intentos y el periodo de bloqueo alcance al menos 300 segundos.",
       "severity": "MEDIUM",
-      "scope": "VDOM",
-      "target_endpoint": "user/setting",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "auth-lockout-threshold",
-            "operator": "range_inclusive",
-            "expected": [1, 5]
-          },
-          {
-            "field": "auth-lockout-duration",
-            "operator": "gte",
-            "expected": 300
-          }
-        ]
-      },
-      "remediation": "config user setting\n  set auth-lockout-threshold 5\n  set auth-lockout-duration 300\nend",
-      "rationale": "Dificulta los ataques de diccionario y de fuerza bruta dirigidos contra portales cautivos y accesos de usuarios finales.",
       "category": "Users and Authentication",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
-    },
-    {
-      "rule_id": "CIS-FGT-8.1.1",
-      "title": "8.1.1 Enable Event Logging",
-      "description": "Verifica que el registro de eventos del sistema esté habilitado de forma global en los filtros de logs.",
-      "severity": "MEDIUM",
       "scope": "VDOM",
-      "target_endpoint": "log/eventfilter",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "event",
-            "operator": "equals",
-            "expected": "enable"
-          }
-        ]
-      },
-      "remediation": "config log eventfilter\n  set event enable\nend",
-      "rationale": "Garantiza la trazabilidad de operaciones administrativas, cambios de estado de interfaces y caídas de túneles.",
-      "category": "Logs and Reports",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "min_version": "6.4.0",
+      "entity": "user/setting",
+      "fields": ["auth-lockout-threshold", "auth-lockout-duration"],
+      "mode": "in_range",
+      "expected": [1, 5],
+      "requirement": "El umbral 'auth-lockout-threshold' debe estar entre 1 y 5 intentos, y 'auth-lockout-duration' debe ser mayor o igual a 300 segundos.",
+      "remediation": "config user setting\n  set auth-lockout-threshold 5\n  set auth-lockout-duration 300\nend"
     },
     {
-      "rule_id": "CIS-FGT-8.1.2",
+      "id": "CIS-FGT-8.1.1",
+      "title": "8.1.1 Enable Event Logging",
+      "severity": "MEDIUM",
+      "category": "Logs and Reports",
+      "scope": "VDOM",
+      "min_version": "6.4.0",
+      "entity": "log/eventfilter",
+      "fields": ["event"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "El filtro de registro de eventos ('event') debe estar en 'enable'.",
+      "remediation": "config log eventfilter\n  set event enable\nend"
+    },
+    {
+      "id": "CIS-FGT-8.1.2",
       "title": "8.1.2 Ensure Log Storage is Configured",
-      "description": "Verifica que el almacenamiento local de logs en disco se encuentre habilitado.",
       "severity": "LOW",
-      "scope": "GLOBAL",
-      "target_endpoint": "log/disk/setting",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "status",
-            "operator": "equals",
-            "expected": "enable"
-          }
-        ]
-      },
-      "remediation": "config log disk setting\n  set status enable\nend",
-      "rationale": "Mantiene un buffer local de eventos en caso de pérdida temporal de conectividad con el colector centralizado.",
       "category": "Logs and Reports",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "log/disk/setting",
+      "fields": ["status"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "El almacenamiento local de logs en disco ('status') debe estar en 'enable'.",
+      "remediation": "config log disk setting\n  set status enable\nend"
     },
     {
-      "rule_id": "CIS-FGT-8.2.1",
+      "id": "CIS-FGT-8.2.1",
       "title": "8.2.1 Encrypt Log Transmission to FortiAnalyzer / FortiManager",
-      "description": "Verifica que la transmisión de logs hacia FortiAnalyzer o FortiManager utilice cifrado alto para proteger su confidencialidad.",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "log/fortianalyzer/setting",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "enc-algorithm",
-            "operator": "equals",
-            "expected": "high"
-          }
-        ]
-      },
-      "remediation": "config log fortianalyzer setting\n  set enc-algorithm high\nend",
-      "rationale": "Impide que datos sensibles contenidos en los registros (usuarios, IPs, puertos) sean interceptados en tránsito.",
       "category": "Logs and Reports",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "log/fortianalyzer/setting",
+      "fields": ["enc-algorithm"],
+      "mode": "must_equal",
+      "expected": "high",
+      "requirement": "El cifrado de transmisión hacia FortiAnalyzer ('enc-algorithm') debe estar en 'high'.",
+      "remediation": "config log fortianalyzer setting\n  set enc-algorithm high\nend"
     },
     {
-      "rule_id": "CIS-FGT-8.2.2",
+      "id": "CIS-FGT-8.2.2",
       "title": "8.2.2 Ensure Reliable Log Transmission to FortiAnalyzer",
-      "description": "Verifica que el modo de transmisión confiable (TCP/OFTP) esté habilitado hacia FortiAnalyzer.",
       "severity": "LOW",
-      "scope": "GLOBAL",
-      "target_endpoint": "log/fortianalyzer/setting",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "field": "reliable",
-            "operator": "equals",
-            "expected": "enable"
-          }
-        ]
-      },
-      "remediation": "config log fortianalyzer setting\n  set reliable enable\nend",
-      "rationale": "Evita la pérdida de registros críticos durante microcortes de red hacia el colector.",
       "category": "Logs and Reports",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "log/fortianalyzer/setting",
+      "fields": ["reliable"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "La transmisión confiable hacia FortiAnalyzer ('reliable') debe estar en 'enable'.",
+      "remediation": "config log fortianalyzer setting\n  set reliable enable\nend"
     },
     {
-      "rule_id": "CIS-FGT-8.3.1",
+      "id": "CIS-FGT-8.3.1",
       "title": "8.3.1 Centralized Logging and Reporting",
-      "description": "Verifica que el envío de eventos a un colector centralizado (FortiAnalyzer, Syslog o FortiGate Cloud) se encuentre habilitado y configurado.",
       "severity": "MEDIUM",
-      "scope": "GLOBAL",
-      "target_endpoint": "log/fortianalyzer/setting",
-      "condition": {
-        "type": "single_record",
-        "target_path": "results",
-        "checks": [
-          {
-            "any_of": [
-              {
-                "all_of": [
-                  { "target_endpoint": "log/fortianalyzer/setting", "field": "status", "operator": "equals", "expected": "enable" },
-                  { "target_endpoint": "log/fortianalyzer/setting", "field": "server", "operator": "not_empty" }
-                ]
-              },
-              {
-                "all_of": [
-                  { "target_endpoint": "log/syslogd/setting", "field": "status", "operator": "equals", "expected": "enable" },
-                  { "target_endpoint": "log/syslogd/setting", "field": "server", "operator": "not_empty" }
-                ]
-              },
-              {
-                "target_endpoint": "log/fortiguard/setting",
-                "field": "status",
-                "operator": "equals",
-                "expected": "enable"
-              }
-            ]
-          }
-        ]
-      },
-      "remediation": "config log fortianalyzer setting\n  set status enable\n  set server \"<collector_ip>\"\nend\n# O mediante Syslog:\nconfig log syslogd setting\n  set status enable\n  set server \"<siem_ip>\"\nend",
-      "rationale": "Asegura la preservación de evidencias forenses incluso si el firewall físico es reiniciado, formateado o vulnerado.",
       "category": "Logs and Reports",
-      "compatibility": {
-        "min_version": "6.4.0",
-        "platforms": ["fortigate"]
-      }
+      "scope": "GLOBAL",
+      "min_version": "6.4.0",
+      "entity": "log/fortianalyzer/setting",
+      "entities": [
+        "log/fortianalyzer/setting",
+        "log/syslogd/setting",
+        "log/fortiguard/setting"
+      ],
+      "fields": ["status", "server"],
+      "mode": "must_equal",
+      "expected": "enable",
+      "requirement": "Al menos uno de los colectores centralizados (FortiAnalyzer, Syslog o FortiGuard Cloud) debe tener 'status: enable' y un 'server' configurado.",
+      "remediation": "config log fortianalyzer setting\n  set status enable\n  set server \"<collector_ip>\"\nend"
     }
   ]
 }

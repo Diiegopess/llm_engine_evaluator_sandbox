@@ -1,7 +1,9 @@
-"""Esquemas Pydantic para validar la lectura estructurada del LLM sobre fragmentos AST."""
+"""Esquemas Pydantic estrictos para que qwen2.5:3b llene los valores tipados sin caer en null."""
 
-from typing import Any, List, Optional
+from typing import List, Literal, Union
 from pydantic import BaseModel, Field
+
+ObservedScalarOrList = Union[str, int, float, bool, List[str], None]
 
 
 class FieldObservation(BaseModel):
@@ -9,36 +11,33 @@ class FieldObservation(BaseModel):
 
     field_name: str = Field(
         ...,
-        description="Nombre del campo o '<elemento>.<campo>' inspeccionado (ej. 'port1.allowaccess').",
+        description="Nombre exacto del campo en ast_fragment (ej. 'primary', 'secondary' o 'wan1.allowaccess').",
     )
-    source_type: str = Field(
-        default="ast_value",
-        description="Origen del dato: 'ast_value', 'default_value' o 'missing'.",
+    source_type: Literal["ast_value", "default_value", "missing"] = Field(
+        ...,
+        description="Origen: 'default_value' si está en defaulted_fields, 'missing' si no existe, o 'ast_value'.",
     )
-    observed_value: Optional[Any] = Field(
-        default=None,
-        description="Valor literal observado en 'ast_fragment' o en 'applicable_defaults'.",
+    observed_value: ObservedScalarOrList = Field(
+        ...,
+        description="Valor exacto extraído de ast_fragment (ej. '96.45.46.45' o ['ping']). Usa null solo si source_type='missing'.",
     )
-    matches_requirement: Optional[bool] = Field(
-        default=None,
-        description="True si cumple el requisito; False si lo incumple; None si no es determinable.",
-    )
-    evidence_quote: str = Field(
-        default="",
-        description="Cita literal tomada de 'ast_fragment' (o 'No presente en AST').",
+    matches_requirement: bool = Field(
+        ...,
+        description="true si el valor observado cumple con requirement; false si lo incumple.",
     )
 
 
 class RuleLLMReading(BaseModel):
-    """Salida estructurada que entrega el modelo para una regla y un ámbito."""
+    """Salida estructurada mínima que entrega el modelo para una regla."""
 
     rule_id: str = Field(..., description="Identificador de la regla evaluada.")
-    scope_name: str = Field(..., description="Ámbito evaluado ('global' o nombre de VDOM).")
     observations: List[FieldObservation] = Field(
-        default_factory=list,
-        description="Lista de observaciones por campo o elemento revisado.",
+        ...,
+        min_length=1,
+        description="Lista con una observación por cada campo o elemento evaluado.",
     )
     summary_explanation: str = Field(
         ...,
-        description="Explicación breve (1 a 3 oraciones) en español claro de lo encontrado.",
+        min_length=5,
+        description="Explicación breve (1 a 2 oraciones) en español claro del resultado.",
     )

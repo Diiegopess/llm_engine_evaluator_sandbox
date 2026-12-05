@@ -1,56 +1,36 @@
-"""Cálculo determinista de compatibilidad, estados por control y métricas globales."""
+"""Cálculo determinista de cumplimiento, compatibilidad y métricas del laboratorio."""
 
-from typing import List, Optional, Sequence
+from typing import Any, List, Optional
 
-from core_engine.prot_entity_extractor import _parse_version
-from core_engine.prot_models import (
-    AuditRule,
-    ControlFinding,
-    EvaluationSummary,
-    FindingStatus,
-)
+from core_engine.prot_entity_extractor import matches_version
+from core_engine.prot_models import AuditRule, ControlFinding, EvaluationSummary, FindingStatus
 from llm_evaluator.prot_schemas import RuleLLMReading
 
-PARTIAL_COMPLIANCE_THRESHOLD = 35.0
 
-
-def is_scope_compatible(rule_scope: str, is_global: bool) -> bool:
-    scope = (rule_scope or "GLOBAL").upper()
-    if scope in ("BOTH", "ALL", "GLOBAL_AND_VDOM"):
-        return True
-    if is_global:
-        return scope in ("GLOBAL", "SYSTEM", "CHASSIS")
-    return scope in ("VDOM", "PARTITION", "TRAFFIC")
-
-
-def check_version_compatibility(rule: AuditRule, fw_version: Optional[str]) -> Optional[str]:
-    """Devuelve un motivo de incompatibilidad si la regla no aplica al firmware; None si aplica."""
-    if not rule.min_version and not rule.max_version:
-        return None
-    if not fw_version:
-        return "Versión de firmware no determinada."
-
-    actual = _parse_version(str(fw_version))
-    if actual is None:
-        return f"No se pudo validar la versión de firmware '{fw_version}'."
-
-    if rule.min_version:
-        min_v = _parse_version(str(rule.min_version))
-        if min_v and actual < min_v:
-            return f"Firmware {fw_version} anterior al mínimo requerido ({rule.min_version})."
-
-    if rule.max_version:
-        max_v = _parse_version(str(rule.max_version))
-        if max_v and actual > max_v:
-            return f"Firmware {fw_version} superior al máximo soportado ({rule.max_version})."
-
+def check_version_compatibility(rule: AuditRule, fw_version: str) -> Optional[str]:
+    """Devuelve un motivo si la regla no aplica al firmware del respaldo; None si es compatible."""
+    if rule.min_version and not matches_version(fw_version, f">={rule.min_version}"):
+        return f"Requiere FortiOS >= {rule.min_version} (equipo en {fw_version})."
+    if rule.max_version and not matches_version(fw_version, f"<={rule.max_version}"):
+        return f"Aplica hasta FortiOS <= {rule.max_version} (equipo en {fw_version})."
     return None
+
+
+def is_scope_compatible(rule_scope: str, is_global_scope: bool) -> bool:
+    """Verifica si el ámbito de la regla (GLOBAL o VDOM) coincide con el subárbol evaluado."""
+    scope_up = (rule_scope or "GLOBAL").strip().upper()
+    if scope_up in ("GLOBAL", "SYSTEM"):
+        return is_global_scope
+    if scope_up in ("VDOM", "ALL"):
+        return not is_global_scope
+    return True
 
 
 def build_not_applicable_finding(
     rule: AuditRule,
     scope_name: str,
     reason: str,
+    llm_ms: float = 0.0,
 ) -> ControlFinding:
     return ControlFinding(
         rule_id=rule.id,
@@ -62,7 +42,7 @@ def build_not_applicable_finding(
         summary=reason,
         observations=[],
         remediation=rule.remediation,
-        elapsed_ms=0.0,
+        llm_ms=round(llm_ms, 2),
     )
 
 
@@ -71,36 +51,24 @@ def score_llm_reading(
     scope_name: str,
     reading: RuleLLMReading,
     elapsed_ms: float = 0.0,
-    partial_threshold: float = PARTIAL_COMPLIANCE_THRESHOLD,
 ) -> ControlFinding:
-    """Convierte las observaciones estructuradas del LLM en un ControlFinding determinista."""
-    evaluable = [obs for obs in reading.observations if obs.matches_requirement is not None]
-    obs_dicts = [obs.model_dump() for obs in reading.observations]
+    """Convierte las observaciones estructuradas del LLM en un estado y puntaje determinista."""
+    obs_dicts = [o.model_dump() for o in reading.observations]
+    evaluable = [o for o in obs_dicts if o.get("matches_requirement") is not None]
 
     if not evaluable:
-        return ControlFinding(
-            rule_id=rule.id,
-            title=rule.title,
-            scope=scope_name,
-            entity=rule.entity,
-            status=FindingStatus.NOT_APPLICABLE,
-            compliance_score=100.0,
-            summary=reading.summary_explanation,
-            observations=obs_dicts,
-            remediation=rule.remediation,
-            elapsed_ms=elapsed_ms,
-        )
-
-    passed_units = sum(1 for obs in evaluable if obs.matches_requirement is True)
-    total_units = len(evaluable)
-    raw_score = round((passed_units / total_units) * 100, 2)
-
-    if passed_units == total_units:
-        status = FindingStatus.PASSED
-    elif passed_units == 0 or raw_score < partial_threshold:
-        status = FindingStatus.FAILED
+        status = FindingStatus.NOT_APPLICABLE
+        score = 100.0
     else:
-        status = FindingStatus.PARTIAL
+        passed_count = sum(1 for o in evaluable if o.get("matches_requirement") is True)
+        total = len(evaluable)
+        score = round((passed_count / total) * 100.0, 2)
+        if passed_count == total:
+            status = FindingStatus.PASSED
+        elif passed_count == 0:
+            status = FindingStatus.FAILED
+        else:
+            status = FindingStatus.PARTIAL
 
     return ControlFinding(
         rule_id=rule.id,
@@ -108,42 +76,34 @@ def score_llm_reading(
         scope=scope_name,
         entity=rule.entity,
         status=status,
-        compliance_score=raw_score,
+        compliance_score=score,
         summary=reading.summary_explanation,
         observations=obs_dicts,
         remediation=rule.remediation,
-        elapsed_ms=elapsed_ms,
+        llm_ms=round(elapsed_ms, 2),
     )
 
 
-def summarize_findings(findings: Sequence[ControlFinding]) -> EvaluationSummary:
-    """Agrega los hallazgos individuales en un resumen determinista de cumplimiento."""
-    passed = 0
-    partial = 0
-    failed = 0
-    not_applicable = 0
-    evaluable_scores: List[float] = []
+def summarize_findings(findings: List[ControlFinding]) -> EvaluationSummary:
+    """Consolida métricas globales a partir de todos los hallazgos evaluados."""
+    total_controls = len(findings)
+    total_passed = sum(1 for f in findings if f.status == FindingStatus.PASSED)
+    total_partial = sum(1 for f in findings if f.status == FindingStatus.PARTIAL)
+    total_failed = sum(1 for f in findings if f.status == FindingStatus.FAILED)
+    total_na = sum(1 for f in findings if f.status == FindingStatus.NOT_APPLICABLE)
 
-    for f in findings:
-        if f.status == FindingStatus.NOT_APPLICABLE:
-            not_applicable += 1
-            continue
+    applicable = [f for f in findings if f.status != FindingStatus.NOT_APPLICABLE]
+    if not applicable:
+        global_score = 100.0
+    else:
+        global_score = round(sum(f.compliance_score for f in applicable) / len(applicable), 2)
 
-        evaluable_scores.append(f.compliance_score)
-        if f.status == FindingStatus.PASSED:
-            passed += 1
-        elif f.status == FindingStatus.PARTIAL:
-            partial += 1
-        else:
-            failed += 1
-
-    global_score = round(sum(evaluable_scores) / len(evaluable_scores), 2) if evaluable_scores else 100.0
     return EvaluationSummary(
         score=global_score,
-        total_controls=len(findings),
-        total_passed=passed,
-        total_partial=partial,
-        total_failed=failed,
-        total_not_applicable=not_applicable,
+        total_controls=total_controls,
+        total_passed=total_passed,
+        total_partial=total_partial,
+        total_failed=total_failed,
+        total_not_applicable=total_na,
         findings=[f.to_dict() for f in findings],
     )
