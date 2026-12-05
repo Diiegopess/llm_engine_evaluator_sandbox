@@ -10,7 +10,7 @@ from packaging.specifiers import SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 from core_engine.prot_models import AuditRule, BackupMetadata
-from core_engine.prot_topology import TopologyInspector
+from core_engine.prot_synthetic_handlers import SYNTHETIC_HANDLERS, SyntheticContext
 
 
 @lru_cache(maxsize=128)
@@ -164,128 +164,6 @@ class EntityExtractor:
                 return False
         return True
 
-    @staticmethod
-    def _extract_wan_interfaces(
-        interfaces: List[Dict[str, Any]],
-        routes: List[Dict[str, Any]],
-        sdwan_data: Optional[Dict[str, Any]] = None,
-    ) -> List[Dict[str, Any]]:
-        default_gateways: Set[str] = set()
-        for r in routes:
-            if not isinstance(r, dict):
-                continue
-            if str(r.get("status", "enable")).lower() == "disable":
-                continue
-            if str(r.get("blackhole", "disable")).lower() == "enable":
-                continue
-
-            raw_dst = r.get("dst", r.get("destination"))
-            if raw_dst is None:
-                is_default = True
-            elif isinstance(raw_dst, list):
-                is_default = (
-                    len(raw_dst) >= 2
-                    and str(raw_dst[0]) == "0.0.0.0"
-                    and str(raw_dst[1]) == "0.0.0.0"
-                )
-            else:
-                is_default = str(raw_dst).strip() in ("0.0.0.0 0.0.0.0", "0.0.0.0/0", "")
-
-            if is_default:
-                dev = r.get("device") or r.get("interface") or r.get("dev")
-                if dev:
-                    default_gateways.add(str(dev).strip().strip('"\'').lower())
-
-        sdwan_members: Set[str] = set()
-        if any(gw in ("sdwan", "virtual-wan-link") or "sdwan" in gw for gw in default_gateways):
-            if isinstance(sdwan_data, dict):
-                members_block = sdwan_data.get("members", sdwan_data.get("results", []))
-                if isinstance(members_block, dict):
-                    members_list = members_block.get("results", [])
-                    if not isinstance(members_list, list):
-                        members_list = [v for v in members_block.values() if isinstance(v, dict)]
-                elif isinstance(members_block, list):
-                    members_list = members_block
-                else:
-                    members_list = []
-
-                for m in members_list:
-                    if isinstance(m, dict) and m.get("interface"):
-                        sdwan_members.add(str(m["interface"]).strip().strip('"\'').lower())
-
-        wan_list: List[Dict[str, Any]] = []
-        for iface in interfaces:
-            if not isinstance(iface, dict):
-                continue
-            name = str(iface.get("name", "")).strip().strip('"\'').lower()
-            role = str(iface.get("role", iface.get("interface-role", ""))).lower()
-            if name in default_gateways or name in sdwan_members or role == "wan":
-                wan_list.append(iface)
-
-        return wan_list
-
-    def _extract_synthetic(
-        self,
-        synthetic_key: str,
-        scope_ast: Dict[str, Any],
-        full_tree: Dict[str, Any],
-        raw_text: str,
-        metadata: Optional[BackupMetadata],
-        scope_name: str,
-        is_global: bool,
-    ) -> Any:
-        if synthetic_key == "system_status":
-            return {
-                "version": metadata.version if metadata else "unknown",
-                "model": metadata.model if metadata else "FortiGate",
-                "build": metadata.build if metadata else None,
-                "hostname": TopologyInspector.inspect_hostname(raw_text, fallback_tree=full_tree),
-            }
-
-        if synthetic_key == "wan_interface":
-            intf_section = self._find_section(scope_ast, ["system interface"])
-            if intf_section is None and not is_global:
-                intf_section = self._find_section(full_tree.get("global", full_tree), ["system interface"])
-
-            all_interfaces = (
-                intf_section.get("results", [])
-                if isinstance(intf_section, dict)
-                else (intf_section if isinstance(intf_section, list) else [])
-            )
-            if not is_global and isinstance(all_interfaces, list):
-                all_interfaces = self._filter_vdom_items(all_interfaces, scope_name)
-
-            routes_node = self._find_section(scope_ast, ["router static"]) or self._find_section(
-                full_tree, ["router static"]
-            )
-            if isinstance(routes_node, dict):
-                routes_list = routes_node.get("results", [])
-                if not isinstance(routes_list, list):
-                    routes_list = [v for v in routes_node.values() if isinstance(v, dict)]
-            elif isinstance(routes_node, list):
-                routes_list = routes_node
-            else:
-                routes_list = []
-
-            sdwan_node = self._find_section(scope_ast, ["system sdwan"]) or self._find_section(
-                full_tree, ["system sdwan"]
-            )
-            sdwan_dict = sdwan_node if isinstance(sdwan_node, dict) else None
-
-            wan_interfaces = self._extract_wan_interfaces(
-                interfaces=all_interfaces,
-                routes=routes_list,
-                sdwan_data=sdwan_dict,
-            )
-            if not wan_interfaces:
-                return {
-                    "status": "unavailable",
-                    "reason": "No se detectaron interfaces WAN vinculadas a rutas por defecto o rol WAN.",
-                }
-            return wan_interfaces
-
-        return None
-
     def _resolve_raw_entity(
         self,
         entity_key: str,
@@ -299,15 +177,23 @@ class EntityExtractor:
         cfg = self.get_entity_config(entity_key)
         synthetic_key = cfg.get("synthetic_handler")
         if synthetic_key:
-            return self._extract_synthetic(
-                synthetic_key=synthetic_key,
+            handler = SYNTHETIC_HANDLERS.get(str(synthetic_key))
+            if handler is None:
+                return {
+                    "status": "unavailable",
+                    "reason": f"Handler sintético no registrado: '{synthetic_key}'.",
+                }
+            ctx = SyntheticContext(
                 scope_ast=scope_ast,
                 full_tree=full_tree,
                 raw_text=raw_text,
                 metadata=metadata,
                 scope_name=scope_name,
                 is_global=is_global,
+                find_section=self._find_section,
+                filter_vdom_items=self._filter_vdom_items,
             )
+            return handler(ctx)
 
         block_names = [
             str(cmd).replace("config ", "").strip()
@@ -378,7 +264,6 @@ class EntityExtractor:
                     defaulted_fields.add(k)
             return merged
 
-        # Desempaquetar lista o wrapper 'results' de 1 elemento
         if isinstance(data, list) and len(data) == 1 and isinstance(data[0], dict):
             return apply_to_record(data[0]), sorted(defaulted_fields)
 
@@ -469,7 +354,7 @@ class EntityExtractor:
                     },
                 }
 
-        # 2. Reglas multi-entidad (ej. CIS-FGT-8.3.1)
+        # 2. Reglas multi-entidad
         if len(rule.entities) > 1:
             combined_fragment: Dict[str, Any] = {}
             all_defaulted: Set[str] = set()
@@ -512,7 +397,6 @@ class EntityExtractor:
                 "ast_fragment": {"status": "not_present_in_config"},
             }
 
-        # Aplicar pre-filtro 'where' si existe
         if rule.where:
             if isinstance(raw_data, dict) and isinstance(raw_data.get("results"), list):
                 filtered_items = [

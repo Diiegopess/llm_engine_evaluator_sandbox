@@ -3,7 +3,8 @@
 from typing import List, Literal, Union
 from pydantic import BaseModel, Field
 
-ObservedScalarOrList = Union[str, int, float, bool, List[str], None]
+ObservedPrimitive = Union[str, int, float, bool]
+ObservedScalarOrList = Union[ObservedPrimitive, List[ObservedPrimitive], None]
 
 
 class FieldObservation(BaseModel):

@@ -66,6 +66,43 @@ class FortiOSConfParser:
             i += 1
         return i, "\n".join(buffer)
 
+    @staticmethod
+    def _merge_vdom_entries(tree: Dict[str, Any]) -> None:
+        """Consolida declaraciones de VDOMs y sus bloques de configuración bajo un único nodo por VDOM."""
+        vdom_node = tree.get("vdom")
+        if not isinstance(vdom_node, dict) or not isinstance(vdom_node.get("results"), list):
+            return
+
+        merged_by_name: Dict[str, Dict[str, Any]] = {}
+        ordered_names: List[str] = []
+
+        def ingest_entry(entry: Dict[str, Any]) -> None:
+            raw_name = entry.get("name")
+            if raw_name is None:
+                return
+            name_str = str(raw_name)
+            key = name_str.lower()
+
+            if key not in merged_by_name:
+                merged_by_name[key] = {"name": raw_name}
+                ordered_names.append(key)
+
+            for k, v in entry.items():
+                if k == "name":
+                    continue
+                if k == "vdom" and isinstance(v, list):
+                    for nested_vdom in v:
+                        if isinstance(nested_vdom, dict):
+                            ingest_entry(nested_vdom)
+                else:
+                    merged_by_name[key][k] = v
+
+        for item in vdom_node["results"]:
+            if isinstance(item, dict):
+                ingest_entry(item)
+
+        vdom_node["results"] = [merged_by_name[k] for k in ordered_names]
+
     def _parse_block(
         self,
         lines: List[str],
@@ -172,9 +209,23 @@ class FortiOSConfParser:
 
                 child_targets = clean_targets if is_root else None
                 i, block_content = self._parse_block(lines, i + 1, target_blocks=child_targets)
-                tree[block_name] = block_content
+
+                if (
+                    block_name in tree
+                    and isinstance(tree[block_name], dict)
+                    and isinstance(block_content, dict)
+                ):
+                    if isinstance(tree[block_name].get("results"), list) and isinstance(
+                        block_content.get("results"), list
+                    ):
+                        tree[block_name]["results"].extend(block_content["results"])
+                    else:
+                        tree[block_name].update(block_content)
+                else:
+                    tree[block_name] = block_content
             else:
                 i += 1
 
+        self._merge_vdom_entries(tree)
         elapsed_ms = round((time.perf_counter() - t_start) * 1000, 2)
         return tree, elapsed_ms

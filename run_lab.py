@@ -1,5 +1,6 @@
 """Orquestador del laboratorio: evalúa controles con contexto reducido + qwen2.5:3b."""
 
+from dataclasses import asdict
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -82,6 +83,34 @@ def save_filtered_ast(
     target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def save_topology_report(
+    topology: TopologyInspector,
+    metadata: Any,
+    scopes: Any,
+    raw_conf: str,
+    full_tree: Dict[str, Any],
+) -> None:
+    """Guarda en outputs/last_topology.json los metadatos y la topología detectada del respaldo."""
+    target = OUTPUTS_DIR / "last_topology.json"
+    vdoms = topology.inspect_vdom_names(raw_conf)
+    hostname = topology.inspect_hostname(raw_conf, fallback_tree=full_tree)
+
+    payload = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "source_file": CONF_PATH.name,
+        "device_metadata": {
+            "hostname": hostname,
+            **asdict(metadata),
+        },
+        "vdoms_detected": vdoms,
+        "evaluation_scopes": [
+            {"scope_name": s_name, "type": "global" if is_glob else "vdom"}
+            for s_name, is_glob in scopes
+        ],
+    }
+    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def main(use_full_catalog: bool = False, limit: Optional[int] = None) -> None:
     OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
     raw_conf = CONF_PATH.read_text(encoding="utf-8")
@@ -96,7 +125,9 @@ def main(use_full_catalog: bool = False, limit: Optional[int] = None) -> None:
 
     parser = FortiOSConfParser()
     full_tree, parse_ms = parser.parse_tree(raw_conf, target_blocks=required_blocks)
+
     save_filtered_ast(full_tree, required_blocks, metadata, parse_ms)
+    save_topology_report(topology, metadata, scopes, raw_conf, full_tree)
 
     client = OllamaEvaluatorClient(model="qwen2.5:3b", num_ctx=2048)
     findings: List[ControlFinding] = []
@@ -141,7 +172,6 @@ def main(use_full_catalog: bool = False, limit: Optional[int] = None) -> None:
             extract_ms = extracted.get("extract_ms", 0.0)
             ast_frag = extracted.get("ast_fragment")
 
-            # Omitir LLM si el fragmento no existe o no aplica en este ámbito
             if isinstance(ast_frag, dict) and ast_frag.get("status") in (
                 "unavailable",
                 "not_present_in_config",
