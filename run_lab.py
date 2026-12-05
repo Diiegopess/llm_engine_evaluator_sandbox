@@ -64,6 +64,24 @@ def append_control_responses(new_entries: List[Dict[str, Any]]) -> None:
     target.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def save_filtered_ast(
+    full_tree: Dict[str, Any],
+    required_blocks: Any,
+    metadata: Any,
+    parse_ms: float,
+) -> None:
+    """Guarda en outputs/last_ast.json el árbol AST filtrado únicamente por las reglas cargadas."""
+    target = OUTPUTS_DIR / "last_ast.json"
+    payload = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "firmware": {"model": metadata.model, "version": metadata.version},
+        "parse_ms": parse_ms,
+        "target_cli_blocks": sorted(list(required_blocks)) if required_blocks else [],
+        "filtered_ast": full_tree,
+    }
+    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def main(use_full_catalog: bool = False, limit: Optional[int] = None) -> None:
     OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
     raw_conf = CONF_PATH.read_text(encoding="utf-8")
@@ -78,6 +96,7 @@ def main(use_full_catalog: bool = False, limit: Optional[int] = None) -> None:
 
     parser = FortiOSConfParser()
     full_tree, parse_ms = parser.parse_tree(raw_conf, target_blocks=required_blocks)
+    save_filtered_ast(full_tree, required_blocks, metadata, parse_ms)
 
     client = OllamaEvaluatorClient(model="qwen2.5:3b", num_ctx=2048)
     findings: List[ControlFinding] = []
