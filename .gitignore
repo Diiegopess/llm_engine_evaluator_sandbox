@@ -13,3 +13,6 @@ conf_input/*.conf
 outputs/*.json
 outputs/*.jsonl
 !outputs/.gitkeep
+
+# Artefactos autogenerados localmente
+estructura_proyecto.txt
